@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2021-2025 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2021-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 /*
@@ -76,9 +76,6 @@
 #define SIGIO_GPIO_LOW            0x00000000
 #define SIGIO_SSR_ON_UWB          0x00000001
 #define SIGIO_UWB_SSR_COMPLETED   0x00000002
-
-#define RESETB_GPIO_HIGH         0x00000001
-#define RESETB_GPIO_LOW          0x00000000
 
 #define CRASH_REASON_NOT_FOUND  ((char *)"Crash reason not found")
 
@@ -198,53 +195,8 @@ static struct vreg_data bt_vregs_info_qca6xx0[] = {
 		{BT_VDD_IPA_2p2, BT_VDD_IPA_2p2_CURRENT}},
 };
 
-// Regulator structure for WCN6450 BT SoC series
-static struct vreg_data bt_vregs_info_wcn6450[] = {
-	{NULL, "qcom,bt-vdd-io",	  1256000, 1408000, 0, false, true,
-		{BT_VDD_IO_LDO, BT_VDD_IO_LDO_CURRENT}},
-	{NULL, "qcom,bt-vdd-aon",	  920000,  1040000,	0, false, true,
-		{BT_VDD_AON_LDO, BT_VDD_AON_LDO_CURRENT}},
-
-	/* BT_CX_MX */
-	{NULL, "qcom,bt-vdd-dig",	   920000,	1040000,  0, false, true,
-		{BT_VDD_DIG_LDO, BT_VDD_DIG_LDO_CURRENT}},
-	{NULL, "qcom,bt-vdd-rfa-0p8",  950000,  952000,  0, false, true,
-		{BT_VDD_RFA_0p8, BT_VDD_RFA_0p8_CURRENT}},
-	{NULL, "qcom,bt-vdd-rfa1",	   1856000, 2040000, 0, false, true,
-		{BT_VDD_RFA1_LDO, BT_VDD_RFA1_LDO_CURRENT}},
-	{NULL, "qcom,bt-vdd-rfa2",	   1256000, 1408000, 0, false, true,
-		{BT_VDD_RFA2_LDO, BT_VDD_RFA2_LDO_CURRENT}},
-	{NULL, "qcom,bt-vdd-pa",	   3300000, 3300000, 0, false, true,
-		{BT_VDD_PA_LDO, BT_VDD_PA_LDO_CURRENT}},
-	{NULL, "qcom,bt-vdd-pa-5g",	   3300000, 3300000, 0, false, true,
-		{BT_VDD_ASD_LDO, BT_VDD_ASD_LDO_CURRENT}},//temp mapping of ASD_LDO index
-};
-
 // Regulator structure for kiwi BT SoC series
 static struct vreg_data bt_vregs_info_kiwi[] = {
-	{NULL, "qcom,bt-vdd18-aon",      1800000, 1800000, 0, false, true,
-		{BT_VDD_LDO, BT_VDD_LDO_CURRENT}},
-	{NULL, "qcom,bt-vdd12-io",      1200000, 1200000, 0, false, true,
-		{BT_VDD_IO_LDO, BT_VDD_IO_LDO_CURRENT}},
-	{NULL, "qcom,bt-vdd-aon",     950000,  950000,  0, false, true,
-		 {BT_VDD_AON_LDO, BT_VDD_AON_LDO_CURRENT}},
-	{NULL, "qcom,bt-vdd-rfaOp8",  950000,  950000,  0, false, true,
-		{BT_VDD_RFACMN, BT_VDD_RFACMN_CURRENT}},
-	/* BT_CX_MX */
-	{NULL, "qcom,bt-vdd-dig",      950000,  950000,  0, false, true,
-		{BT_VDD_DIG_LDO, BT_VDD_DIG_LDO_CURRENT}},
-	{NULL, "qcom,bt-vdd-rfaOp8",  950000,  952000,  0, false, true,
-		{BT_VDD_RFA_0p8, BT_VDD_RFA_0p8_CURRENT}},
-	{NULL, "qcom,bt-vdd-rfa1",     1350000, 1350000, 0, false, true,
-		{BT_VDD_RFA1_LDO, BT_VDD_RFA1_LDO_CURRENT}},
-	{NULL, "qcom,bt-vdd-rfa2",     1900000, 1900000, 0, false, true,
-		{BT_VDD_RFA2_LDO, BT_VDD_RFA2_LDO_CURRENT}},
-	{NULL, "qcom,bt-ant-ldo",  1776000, 1776000, 0, false, true,
-		{BT_VDD_ANT_LDO, BT_VDD_ANT_LDO_CURRENT}},
-};
-
-// Regulator structure for cologne BT SoC series
-static struct vreg_data bt_vregs_info_cologne[] = {
 	{NULL, "qcom,bt-vdd18-aon",      1800000, 1800000, 0, false, true,
 		{BT_VDD_LDO, BT_VDD_LDO_CURRENT}},
 	{NULL, "qcom,bt-vdd12-io",      1200000, 1200000, 0, false, true,
@@ -337,12 +289,6 @@ static struct pwr_data vreg_info_kiwi = {
 	.bt_num_vregs = ARRAY_SIZE(bt_vregs_info_kiwi),
 };
 
-static struct pwr_data vreg_info_cologne = {
-	.compatible = "qcom,wcn7760-bt",
-	.bt_vregs = bt_vregs_info_cologne,
-	.bt_num_vregs = ARRAY_SIZE(bt_vregs_info_cologne),
-};
-
 static struct pwr_data vreg_info_kiwi_no_share_ant_power = {
 	.compatible = "qcom,kiwi-no-share-ant-power",
 	.bt_vregs = bt_vregs_info_kiwi,
@@ -359,12 +305,6 @@ static struct pwr_data vreg_info_wcn6750 = {
 	.compatible = "qcom,wcn6750-bt",
 	.bt_vregs = bt_vregs_info_qca6xx0,
 	.bt_num_vregs = ARRAY_SIZE(bt_vregs_info_qca6xx0),
-};
-
-static struct pwr_data vreg_info_wcn6450 = {
-	.compatible = "qcom,wcn6450-bt",
-	.bt_vregs = bt_vregs_info_wcn6450,
-	.bt_num_vregs = ARRAY_SIZE(bt_vregs_info_wcn6450),
 };
 
 /* Peach supports both BT & UWB SS. For now it requires
@@ -397,15 +337,14 @@ static const struct of_device_id bt_power_match_table[] = {
 	{	.compatible = "qcom,kiwi-no-share-ant-power",
 			.data = &vreg_info_kiwi_no_share_ant_power},
 	{	.compatible = "qcom,wcn6750-bt", .data = &vreg_info_wcn6750},
-	{       .compatible = "qcom,wcn6450-bt", .data = &vreg_info_wcn6450},
 	{	.compatible = "qcom,bt-qca-converged", .data = &vreg_info_converged},
 	{	.compatible = "qcom,peach-bt", .data = &vreg_info_peach},
 	{	.compatible = "qcom,wcn786x", .data = &vreg_info_wcn786x},
 	{	.compatible = "qcom,wcn7750-bt", .data = &bt_vreg_info_wcn7750},
-	{	.compatible = "qcom,wcn7760-bt", .data = &vreg_info_cologne},
 	{},
 };
 
+static int btpower_enable_ipa_vreg(struct platform_pwr_data *pdata);
 static struct platform_pwr_data *pwr_data;
 static bool previous;
 static struct class *bt_class;
@@ -415,8 +354,6 @@ static bool probe_finished;
 static struct fmdOperationStruct fmdStruct;
 char *default_crash_reason = "Crash reason not found";
 
-static int btpower_enable_ipa_vreg(struct platform_pwr_data *pdata);
-static inline int btpower_get_retenion_mode_state(void);
 static void bt_power_vote(struct work_struct *work);
 
 static struct {
@@ -786,34 +723,6 @@ static int get_fmd_mode(void)
 	return pwr_data->is_fmd_mode_enable;
 }
 
-static int bt_pull_resetb(int resetb_gpio, int value)
-{
-	int rc = 0;
-
-	rc = gpio_direction_output(resetb_gpio, value);
-	if (rc) {
-		pr_err("%s: Unable to set direction\n", __func__);
-		return rc;
-	}
-	return rc;
-}
-
-static int bt_resetb_operation(int resetb)
-{
-	int rc = 0;
-
-	/* making resetb to low */
-	pr_info("BTON: Turn bt_resetb_gpio to low\n");
-	rc = bt_pull_resetb(resetb, RESETB_GPIO_LOW);
-	if (rc)
-		return rc;
-	msleep(20);
-	/* making resetb to high after delay */
-	pr_info("BTON: Turn bt_resetb_gpio to High\n");
-	rc = bt_pull_resetb(resetb, RESETB_GPIO_HIGH);
-	return rc;
-}
-
 static int bt_configure_gpios(int on)
 {
 	int rc = 0;
@@ -821,7 +730,6 @@ static int bt_configure_gpios(int on)
 	int wl_reset_gpio = pwr_data->wl_gpio_sys_rst;
 	int bt_sw_ctrl_gpio  =  pwr_data->bt_gpio_sw_ctrl;
 	int bt_debug_gpio  =  pwr_data->bt_gpio_debug;
-	int bt_resetb_gpio = pwr_data->bt_gpio_resetb;
 	int assert_dbg_gpio = 0;
 
 	if (on) {
@@ -830,14 +738,6 @@ static int bt_configure_gpios(int on)
 			pr_err("%s: unable to request gpio %d (%d)\n",
 					__func__, bt_reset_gpio, rc);
 			return rc;
-		}
-		if (bt_resetb_gpio  >=  0) {
-			rc = gpio_request(bt_resetb_gpio, "bt_resetb_gpio_n");
-			if (rc) {
-				pr_err("%s: unable to request gpio %d (%d)\n",
-						__func__, bt_resetb_gpio, rc);
-				return rc;
-			}
 		}
 
 		pr_info("BTON:Turn Bt OFF asserting BT_EN to low\n");
@@ -901,18 +801,13 @@ static int bt_configure_gpios(int on)
 				}
 				power_src.platform_state[BT_RESET_GPIO] =
 					gpio_get_value(bt_reset_gpio);
-				if (bt_resetb_gpio  >=  0) {
-					pr_err("BTON:Turn resetb High\n");
-					bt_pull_resetb(bt_resetb_gpio, RESETB_GPIO_HIGH);
-				}
 			}
 			pr_info("BTON: WLAN OFF waiting for 100ms delay\n");
 			pr_info("for AON output to fully discharge\n");
 			msleep(100);
 			pr_info("BTON: WLAN OFF Asserting BT_EN to high\n");
 			btpower_set_xo_clk_gpio_state(true);
-			if (bt_resetb_gpio  >=  0)
-				bt_resetb_operation(bt_resetb_gpio);
+
 			rc = gpio_direction_output(bt_reset_gpio, 1);
 			if (rc) {
 				pr_err("%s: Unable to set direction\n", __func__);
@@ -995,34 +890,6 @@ static int bt_configure_gpios(int on)
 	return rc;
 }
 
-static int handle_pwr_disable_req(int core, int reg_num, int retenion_state, int fmd_state)
-{
-	struct vreg_data *vregs;
-	int rc;
-
-	for (int i = 0; i < reg_num; i++) {
-		if (core == BT_CORE)
-			vregs = &pwr_data->bt_vregs[i];
-		else if (core == UWB_CORE)
-			vregs = &pwr_data->uwb_vregs[i];
-		else if (core == PLATFORM_CORE)
-			vregs = &pwr_data->platform_vregs[i];
-
-		if (fmd_state && vregs->fmd_mode_set) {
-			if (retenion_state != RETENTION_IDLE) {
-				vreg_disable_retention(vregs);
-				pr_err("%s: Brought %s reg out-of retention for FMD\n",
-					__func__, vregs->name);
-			}
-			pr_err("%s: Keeping %s reg on power-on state for FMD\n",
-				__func__, vregs->name);
-		} else {
-			rc = vreg_disable(vregs);
-		}
-	}
-	return rc;
-}
-
 static int bt_regulators_pwr(int pwr_state)
 {
 	int i, log_indx, bt_num_vregs, rc = 0;
@@ -1082,26 +949,26 @@ static int bt_regulators_pwr(int pwr_state)
 				pr_err("%s: secure hw mode on, not allowed to access gpio",
 					__func__);
 			}else {
-				if (!get_fmd_mode())
-					bt_configure_gpios(POWER_DISABLE);
+				bt_configure_gpios(POWER_DISABLE);
 			}
 		}
 gpio_fail:
-		if (!get_fmd_mode()) {
-			if (pwr_data->bt_gpio_sys_rst > 0)
-				gpio_free(pwr_data->bt_gpio_sys_rst);
-			if (pwr_data->bt_gpio_debug  >  0)
-				gpio_free(pwr_data->bt_gpio_debug);
-			if (pwr_data->bt_chip_clk)
-				bt_clk_disable(pwr_data->bt_chip_clk);
-			if (pwr_data->bt_gpio_resetb  >  0)
-				gpio_free(pwr_data->bt_gpio_resetb);
-		}
+		if (pwr_data->bt_gpio_sys_rst > 0)
+			gpio_free(pwr_data->bt_gpio_sys_rst);
+		if (pwr_data->bt_gpio_debug  >  0)
+			gpio_free(pwr_data->bt_gpio_debug);
+		if (pwr_data->bt_chip_clk)
+			bt_clk_disable(pwr_data->bt_chip_clk);
 regulator_fail:
-		rc = handle_pwr_disable_req(BT_CORE,
-			bt_num_vregs,
-			btpower_get_retenion_mode_state(),
-			get_fmd_mode());
+		for (i = 0; i < bt_num_vregs; i++) {
+			bt_vregs = &pwr_data->bt_vregs[i];
+			if (get_fmd_mode() && bt_vregs->fmd_mode_set) {
+				pr_err("%s: FMD Mode Set: Skipping regulator %s\n",
+					__func__, bt_vregs->name);
+				continue;
+			}
+			rc = vreg_disable(bt_vregs);
+		}
 	} else if (pwr_state == POWER_RETENTION) {
 		/* Retention mode */
 		for (i = 0; i < bt_num_vregs; i++) {
@@ -1267,10 +1134,15 @@ gpio_failed:
 				gpio_free(pwr_data->bt_gpio_debug);
 		}
 regulator_failed:
-		rc = handle_pwr_disable_req(PLATFORM_CORE,
-			platform_num_vregs,
-			btpower_get_retenion_mode_state(),
-			get_fmd_mode());
+		for (i = 0; i < platform_num_vregs; i++) {
+			platform_vregs = &pwr_data->platform_vregs[i];
+			if (get_fmd_mode() && platform_vregs->fmd_mode_set) {
+				pr_err("%s: FMD MODE: Skip %s regulator vote-off for FMD\n",
+					__func__, platform_vregs->name);
+				continue;
+			}
+			rc = vreg_disable(platform_vregs);
+		}
 		break;
 	case POWER_RETENTION:
 		for (i = 0; i < platform_num_vregs; i++) {
@@ -1527,7 +1399,6 @@ static int get_gpio_dt_pinfo(struct platform_device *pdev)
 	struct pinctrl *pinctrl1;
 #ifdef CONFIG_FMD_ENABLE
 	struct pinctrl_state *sw_ctrl;
-	struct pinctrl_state *bt_en;
 #endif
 	child = pdev->dev.of_node;
 
@@ -1543,13 +1414,6 @@ static int get_gpio_dt_pinfo(struct platform_device *pdev)
 					"qcom,wl-reset-gpio", 0);
 	if (pwr_data->wl_gpio_sys_rst < 0)
 		pr_err("%s: wl-reset-gpio not provided in device tree\n",
-			__func__);
-
-	pwr_data->bt_gpio_resetb =
-		of_get_named_gpio(child,
-					"qcom,wl-resetb-gpio", 0);
-	if (pwr_data->bt_gpio_resetb < 0)
-		pr_err("%s: bt_gpio_resetb not provided in device tree\n",
 			__func__);
 
 	pwr_data->bt_gpio_sw_ctrl  =
@@ -1570,7 +1434,7 @@ static int get_gpio_dt_pinfo(struct platform_device *pdev)
 		pr_warn("sw_cntrl-gpio not provided in devicetree\n");
 	}
 #ifdef CONFIG_FMD_ENABLE
-	if (!IS_ERR(pinctrl1)) {
+	if (pinctrl1) {
 		sw_ctrl = pinctrl_lookup_state(pinctrl1, "sw_ctrl");
 		if (IS_ERR_OR_NULL(sw_ctrl)) {
 			ret = PTR_ERR(sw_ctrl);
@@ -1579,15 +1443,6 @@ static int get_gpio_dt_pinfo(struct platform_device *pdev)
 			ret = pinctrl_select_state(pinctrl1, sw_ctrl);
 			if (ret)
 				pr_err("Failed to select sw_ctrl state, err = %d\n", ret);
-		}
-		bt_en = pinctrl_lookup_state(pinctrl1, "bt_en");
-		if (IS_ERR_OR_NULL(bt_en)) {
-			ret = PTR_ERR(bt_en);
-			pr_err("Failed to get bt_en state, err = %d\n", ret);
-		} else {
-			ret = pinctrl_select_state(pinctrl1, bt_en);
-			if (ret)
-				pr_err("Failed to select bt_en state, err = %d\n", ret);
 		}
 	} else {
 		pr_err("%s: pinctrl is null\n", __func__);
@@ -1797,11 +1652,10 @@ static int bt_power_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	pwr_data->pdev = pdev;
-	pwr_data->reftask_bt = NULL;
-	pwr_data->reftask_uwb = NULL;
 
 	struct device *devi = &pwr_data->pdev->dev;
 	int rc = 0;
+
 	pr_info("%s: Get FMD nvmem-cells\n", __func__);
 /* Get fmd_set NVMEM  Cell Handler */
 	pwr_data->nvmem_cell_fmd_set =
@@ -2115,21 +1969,10 @@ int power_enable (enum SubSystem SubSystemType)
 void send_signal_to_subsystem(int SubSystemType, int state)
 {
 	pwr_data->wrkq_signal_state = state;
-	if (SubSystemType == BLUETOOTH) {
-		if (!pwr_data->reftask_bt) {
-			pr_err("%s: BT client is not register to send signal\n",
-				__func__);
-			return;
-		}
+	if (SubSystemType == BLUETOOTH)
 		queue_work(pwr_data->workq, &pwr_data->bt_wq);
-	} else {
-		if (!pwr_data->reftask_uwb) {
-			pr_err("%s: UWB client is not register to send signal\n",
-				__func__);
-			return;
-		}
+	else
 		queue_work(pwr_data->workq, &pwr_data->uwb_wq);
-	}
 }
 
 int power_disable (enum SubSystem SubSystemType)
@@ -2226,13 +2069,25 @@ static int client_state_notified(int SubSystemType)
 
 	if (SubSystemType == BLUETOOTH) {
 		update_sub_state(SSR_ON_BT);
-		if (get_pwr_state() == ALL_CLIENTS_ON)
+		if (get_pwr_state() == ALL_CLIENTS_ON) {
+			if (!pwr_data->reftask_uwb) {
+				pr_err("%s: UWB PID is not register to send signal\n",
+					__func__);
+				return -1;
+			}
 			send_signal_to_subsystem(UWB, SSR_ON_BT);
+		}
 	} else {
 		update_sub_state(SSR_ON_UWB);
-		if (get_pwr_state() == ALL_CLIENTS_ON)
+		if (get_pwr_state() == ALL_CLIENTS_ON) {
+			if (!pwr_data->reftask_bt) {
+				pr_err("%s: BT PID is not register to send signal\n",
+					__func__);
+				return -1;
+			}
 			send_signal_to_subsystem(BLUETOOTH,
 				(SIGIO_NOTIFICATION_SIGNAL|SIGIO_SSR_ON_UWB));
+		}
 	}
 	return 0;
 }
@@ -2768,6 +2623,10 @@ int perform_fmd_operation(void)
 			} else {
 				pr_info("%s: UPDATE_SOC_VER :: OTHER_FMD_SUPPORT_BT_SOC\n",
 					__func__);
+				if (vote_wlan_reg_for_fmd() < 0) {
+					pr_err("%s: failed to vote wlan_reg\n", __func__);
+					return -EINVAL;
+				}
 			}
 
 			if (pwr_data->bt_chip_clk) {
