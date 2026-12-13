@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/clk.h>
@@ -60,10 +60,6 @@
 #define WCN_CDC_SLIM_RX_CH_MAX 2
 #define WCN_CDC_SLIM_TX_CH_MAX 2
 #define WCN_CDC_SLIM_TX_CH_MAX_FM 3
-
-#ifdef CONFIG_PORTOV_DTB
-extern int spkr_amp_dapm_init(struct snd_soc_card *card);
-#endif
 
 /* Number of WSAs */
 #define MONO_SPEAKER    1
@@ -551,29 +547,6 @@ static struct snd_soc_dai_link msm_common_be_dai_links[] = {
 		.ignore_suspend = 1,
 		.ops = &msm_common_be_ops,
 		SND_SOC_DAILINK_REG(pcm_dummy_tx0),
-	},
-	/* Dummy Dev Rx BACK END DAI Link */
-	{
-		.name = LPASS_BE_PCM_DUMMY_RX_0,
-		.stream_name = LPASS_BE_PCM_DUMMY_RX_0,
-		.playback_only = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-			SND_SOC_DPCM_TRIGGER_POST},
-		.ignore_pmdown_time = 1,
-		.ignore_suspend = 1,
-		.ops = &msm_common_be_ops,
-		SND_SOC_DAILINK_REG(pcm_dummy_rx0),
-	},
-	/* Dummy Dev Tx BACK END DAI Link */
-	{
-		.name = LPASS_BE_PCM_DUMMY_TX_1,
-		.stream_name = LPASS_BE_PCM_DUMMY_TX_1,
-		.capture_only = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-			SND_SOC_DPCM_TRIGGER_POST},
-		.ignore_suspend = 1,
-		.ops = &msm_common_be_ops,
-		SND_SOC_DAILINK_REG(pcm_dummy_tx1),
 	},
 };
 
@@ -1094,29 +1067,6 @@ static struct snd_soc_dai_link msm_mi2s_dai_links[] = {
 		SND_SOC_DAILINK_REG(quat_mi2s_tx),
 	},
 #ifdef CONFIG_SND_SOC_AW882XX
-#ifdef CONFIG_PORTOV_DTB
-	{
-		.name = LPASS_BE_QUIN_MI2S_RX,
-		.stream_name = LPASS_BE_QUIN_MI2S_RX,
-		.playback_only = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-			SND_SOC_DPCM_TRIGGER_POST},
-		.ops = &msm_common_be_ops,
-		.ignore_suspend = 1,
-		.ignore_pmdown_time = 1,
-		SND_SOC_DAILINK_REG(quin_mi2s_rx),
-	},
-	{
-		.name = LPASS_BE_QUIN_MI2S_TX,
-		.stream_name = LPASS_BE_QUIN_MI2S_TX,
-		.capture_only = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-			SND_SOC_DPCM_TRIGGER_POST},
-		.ops = &msm_common_be_ops,
-		.ignore_suspend = 1,
-		SND_SOC_DAILINK_REG(quin_mi2s_tx),
-	},
-#else
 	{
 		.name = LPASS_BE_QUIN_MI2S_RX,
 		.stream_name = LPASS_BE_QUIN_MI2S_RX,
@@ -1138,7 +1088,6 @@ static struct snd_soc_dai_link msm_mi2s_dai_links[] = {
 		.ignore_suspend = 1,
 		SND_SOC_DAILINK_REG(quin_mi2s_tx_aw882xx),
 	},
-#endif
 #else
 	{
 		.name = LPASS_BE_QUIN_MI2S_RX,
@@ -1962,19 +1911,6 @@ static int msm_tx_codec_init(struct snd_soc_pcm_runtime *rtd)
 	return msm_common_dai_link_init(rtd);
 }
 
-#ifdef CONFIG_PORTOV_DTB
-static int msm_cdc_audrx_init(struct snd_soc_pcm_runtime *rtd)
-{
-	struct snd_soc_card *card = rtd->card;
-	int ret;
-
-	ret = spkr_amp_dapm_init(card);
-	if (ret)
-		dev_err(card->dev, "Failed to init spkr amp mngr:%d\n", ret);
-
-	return 0;
-}
-#endif
 
 static int msm_rx_tx_codec_init(struct snd_soc_pcm_runtime *rtd)
 {
@@ -2095,9 +2031,6 @@ static int msm_rx_tx_codec_init(struct snd_soc_pcm_runtime *rtd)
 done:
 	codec_reg_done = true;
 	msm_common_dai_link_init(rtd);
-#ifdef CONFIG_PORTOV_DTB
-	msm_cdc_audrx_init(rtd);
-#endif
 
 	return ret;
 }
