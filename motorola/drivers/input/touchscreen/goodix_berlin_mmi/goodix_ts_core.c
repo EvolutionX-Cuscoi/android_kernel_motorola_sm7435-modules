@@ -957,10 +957,6 @@ static int goodix_parse_dt_resolution(struct device_node *node,
 	return 0;
 }
 
-#ifdef CONFIG_GTP_MULTI_CONFIG
-#define PRIM_PANEL_NAME	"mmi,panel_name"
-#endif
-
 /**
  * goodix_parse_dt - parse board data from dt
  * @dev: pointer to device
@@ -972,13 +968,6 @@ static int goodix_parse_dt(struct device_node *node,
 {
 	const char *name_tmp;
 	int r;
-#ifdef CONFIG_GTP_MULTI_CONFIG
-	struct device_node *chosen;
-	const char *supplier;
-	int num_of_panel_supplier;
-	struct goodix_ts_core *core_data = container_of(board_data,
-			struct goodix_ts_core, board_data);
-#endif
 
 	if (!board_data) {
 		ts_err("invalid board data");
@@ -994,13 +983,6 @@ static int goodix_parse_dt(struct device_node *node,
 		board_data->avdd_gpio = r;
 	}
 
-	if (of_property_read_bool(node, "goodix,avdd-set")) {
-		ts_info("goodix,avdd-set");
-		board_data->avdd_set = true;
-	} else {
-		board_data->avdd_set = false;
-	}
-
 	r = of_get_named_gpio(node, "goodix,iovdd-gpio", 0);
 	if (r < 0) {
 		ts_info("can't find iovdd-gpio, use other power supply");
@@ -1008,15 +990,6 @@ static int goodix_parse_dt(struct device_node *node,
 	} else {
 		ts_info("get iovdd-gpio[%d] from dt", r);
 		board_data->iovdd_gpio = r;
-	}
-
-	r = of_get_named_gpio(node, "goodix,iovdden-gpio", 0);
-	if (r < 0) {
-		ts_info("can't find iovdd-gpio, use other power supply");
-		board_data->iovdden_gpio = 0;
-	} else {
-		ts_info("get iovdd-gpio[%d] from dt", r);
-		board_data->iovdden_gpio = r;
 	}
 
 	r = of_get_named_gpio(node, "goodix,reset-gpio", 0);
@@ -1068,53 +1041,24 @@ static int goodix_parse_dt(struct device_node *node,
 				sizeof(board_data->iovdd_name));
 	}
 
+	/* get firmware file name */
+	r = of_property_read_string(node, "goodix,firmware-name", &name_tmp);
+	if (!r) {
+		ts_info("firmware name from dt: %s", name_tmp);
+		strncpy(board_data->fw_name, name_tmp, sizeof(board_data->fw_name));
+	} else {
+		ts_info("can't find firmware name, use default: %s", TS_DEFAULT_FIRMWARE);
+		strncpy(board_data->fw_name, TS_DEFAULT_FIRMWARE, sizeof(board_data->fw_name));
+	}
+
 	/* get config file name */
 	r = of_property_read_string(node, "goodix,config-name", &name_tmp);
 	if (!r) {
 		ts_info("config name from dt: %s", name_tmp);
 		strncpy(board_data->cfg_bin_name, name_tmp, sizeof(board_data->cfg_bin_name));
 	} else {
-#ifdef CONFIG_GTP_MULTI_CONFIG
+		ts_info("can't find config name, use default: %s", TS_DEFAULT_CFG_BIN);
 		strncpy(board_data->cfg_bin_name, TS_DEFAULT_CFG_BIN, sizeof(board_data->cfg_bin_name));
-
-		chosen = of_find_node_by_name(NULL, "chosen");
-		if (chosen) {
-			r = of_property_read_string(chosen, PRIM_PANEL_NAME,
-						(const char **)&supplier);
-			if (r) {
-				ts_info("%s: cannot read %s %d\n",
-						__func__, PRIM_PANEL_NAME, r);
-			} else {
-				ts_info("%s: %s %s",
-						__func__, PRIM_PANEL_NAME, supplier);
-			}
-		}
-
-		num_of_panel_supplier = of_property_count_strings(node, "goodix,panel-supplier");
-		ts_info("get goodix,panel-supplier count=%d", num_of_panel_supplier);
-		if (num_of_panel_supplier > 0) {
-			for (int j = 0; j < num_of_panel_supplier; j++) {
-				r = of_property_read_string_index(node, "goodix,panel-supplier", j, &board_data->panel_supplier);
-				if (r < 0) {
-					ts_info("cannot parse panel-supplier: %d\n", r);
-					break;
-				} else if (supplier && board_data->panel_supplier && strstr(supplier, board_data->panel_supplier)) {
-					ts_info("matched panel_supplier: %s", board_data->panel_supplier);
-					snprintf(board_data->cfg_bin_name, GOODIX_MAX_STR_LABLE_LEN, "%s_%s",
-						board_data->panel_supplier, TS_DEFAULT_CFG_BIN);
-					core_data->supplier = kstrdup(board_data->panel_supplier, GFP_KERNEL);
-					if (!core_data->supplier)
-						ts_err("Failed to allocate supplier.");
-					ts_info("Use config: %s", board_data->cfg_bin_name);
-					break;
-				}
-			}
-		} else
-#endif
-		{
-			ts_info("can't find config name, use default: %s", TS_DEFAULT_CFG_BIN);
-			strncpy(board_data->cfg_bin_name, TS_DEFAULT_CFG_BIN, sizeof(board_data->cfg_bin_name));
-		}
 	}
 
 	/* get xyz resolutions */
@@ -1218,6 +1162,12 @@ static int goodix_parse_dt(struct device_node *node,
 		board_data->gesture_wait_pm = false;
 	}
 
+	if (of_property_read_bool(node, "goodix,fw-upgrade-drv")) {
+		ts_info("fw_upgrade_drv");
+		board_data->fw_upgrade_drv = true;
+	} else {
+		board_data->fw_upgrade_drv = false;
+	}
 	return 0;
 }
 #endif
@@ -1537,10 +1487,7 @@ static int goodix_ts_power_init(struct goodix_ts_core *core_data)
 			ts_err("set avdd load fail");
 			return ret;
 		}
-		if (ts_bdata->avdd_set)
-			ret = regulator_set_voltage(core_data->avdd, 3300000, 3300000);
-		else
-			ret = regulator_set_voltage(core_data->avdd, 3000000, 3000000);
+		ret = regulator_set_voltage(core_data->avdd, 3000000, 3000000);
 		if (ret) {
 			ts_err("set avdd voltage fail");
 			return ret;
@@ -1578,10 +1525,8 @@ int goodix_ts_power_on(struct goodix_ts_core *cd)
 		return 0;
 
 	ret = cd->hw_ops->power_on(cd, true);
-	if (!ret) {
+	if (!ret)
 		cd->power_on = 1;
-		cd->start_time = ktime_get();
-	}
 	else
 		ts_err("failed power on, %d", ret);
 	return ret;
@@ -1760,15 +1705,6 @@ static int goodix_ts_gpio_setup(struct goodix_ts_core *core_data)
 		}
 	}
 
-	if (ts_bdata->iovdden_gpio > 0) {
-		r = devm_gpio_request_one(&core_data->pdev->dev, ts_bdata->iovdden_gpio,
-				GPIOF_OUT_INIT_LOW, "ts_iovdden_gpio");
-		if (r < 0) {
-			ts_err("Failed to request iovdden-gpio, r:%d", r);
-			return r;
-		}
-	}
-
 	return 0;
 }
 
@@ -1837,10 +1773,6 @@ static int goodix_ts_input_dev_config(struct goodix_ts_core *core_data)
 #ifdef CONFIG_GTP_FOD
 	input_set_capability(input_dev, EV_KEY, BTN_TRIGGER_HAPPY1);
 	input_set_capability(input_dev, EV_KEY, BTN_TRIGGER_HAPPY2);
-	input_set_capability(input_dev, EV_KEY, BTN_TRIGGER_HAPPY3);
-	input_set_capability(input_dev, EV_KEY, BTN_TRIGGER_HAPPY4);
-	input_set_capability(input_dev, EV_KEY, BTN_TRIGGER_HAPPY5);
-	input_set_capability(input_dev, EV_KEY, BTN_TRIGGER_HAPPY6);
 #endif
 
 	r = input_register_device(input_dev);
@@ -1998,6 +1930,10 @@ static void goodix_ts_esd_off(struct goodix_ts_core *cd)
  * goodix_esd_notifier_callback - notification callback
  *  under certain condition, we need to turn off/on the esd
  *  protector, we use kernel notify call chain to achieve this.
+ *
+ *  for example: before firmware update we need to turn off the
+ *  esd protector and after firmware update finished, we should
+ *  turn on the esd protector.
  */
 static int goodix_esd_notifier_callback(struct notifier_block *nb,
 		unsigned long action, void *data)
@@ -2006,10 +1942,13 @@ static int goodix_esd_notifier_callback(struct notifier_block *nb,
 			struct goodix_ts_esd, esd_notifier);
 
 	switch (action) {
+	case NOTIFY_FWUPDATE_START:
 	case NOTIFY_SUSPEND:
 	case NOTIFY_ESD_OFF:
 		goodix_ts_esd_off(ts_esd->ts_core);
 		break;
+	case NOTIFY_FWUPDATE_FAILED:
+	case NOTIFY_FWUPDATE_SUCCESS:
 	case NOTIFY_RESUME:
 	case NOTIFY_ESD_ON:
 		goodix_ts_esd_on(ts_esd->ts_core);
@@ -2305,6 +2244,56 @@ static int goodix_ts_pm_resume(struct device *dev)
 #endif
 #endif
 
+/**
+ * goodix_generic_noti_callback - generic notifier callback
+ *  for goodix touch notification event.
+ */
+static int goodix_generic_noti_callback(struct notifier_block *self,
+		unsigned long action, void *data)
+{
+	struct goodix_ts_core *cd = container_of(self,
+			struct goodix_ts_core, ts_notifier);
+	const struct goodix_ts_hw_ops *hw_ops = cd->hw_ops;
+	int ret = 0;
+
+	if (cd->init_stage < CORE_INIT_STAGE2)
+		return 0;
+
+	ts_info("notify event type 0x%x", (unsigned int)action);
+	switch (action) {
+	case NOTIFY_FWUPDATE_START:
+		cd->update_status = 1;
+		hw_ops->irq_enable(cd, 0);
+		break;
+	case NOTIFY_FWUPDATE_SUCCESS:
+#ifdef CONFIG_INPUT_TOUCHSCREEN_MMI
+		if (cd->need_update_cfg) {
+			if (goodix_get_config_proc(cd)) {
+				ts_info("no valid ic config found");
+				hw_ops->irq_enable(cd, 1);
+				break;
+			}
+		}
+#endif
+		ret = hw_ops->get_ic_info(cd, &cd->ic_info);
+		if (ret)
+			ts_err("invalid ic info [ignore]");
+		ret = goodix_send_ic_config(cd, CONFIG_TYPE_NORMAL);
+		if (ret)
+			ts_info("failed send normal config[ignore]");
+		fallthrough;
+	case NOTIFY_FWUPDATE_FAILED:
+		if (hw_ops->read_version(cd, &cd->fw_version))
+			ts_info("failed read fw version info[ignore]");
+		hw_ops->irq_enable(cd, 1);
+		cd->update_status = 0;
+		break;
+	default:
+		break;
+	}
+	return 0;
+}
+
 #ifdef GTP_PEN_NOTIFIER
 void set_pen_mode_boot(struct goodix_ts_core *cd)
 {
@@ -2429,10 +2418,10 @@ static int goodix_send_ic_config(struct goodix_ts_core *cd, int type)
 }
 
 /**
- * goodix_later_init_thread - init IC config and get fw version
+ * goodix_later_init_thread - init IC fw and config
  * @data: point to goodix_ts_core
  *
- * This function respond for get config and fw version.
+ * This function respond for get fw version and try upgrade fw and config.
  * Note: when init encounter error, need release all resource allocated here.
  */
 static int goodix_later_init_thread(void *data)
@@ -2441,13 +2430,37 @@ static int goodix_later_init_thread(void *data)
 	struct goodix_ts_core *cd = data;
 	struct goodix_ts_hw_ops *hw_ops = cd->hw_ops;
 
-	/* step 1: get config data from config bin */
-	if (goodix_get_config_proc(cd))
+	/* setp 1: init fw struct add try do fw upgrade */
+	ret = goodix_fw_update_init(cd);
+	if (ret) {
+		ts_err("failed init fw update module");
+		goto err_out;
+	}
+
+	/* setp 2: get config data from config bin */
+	if (goodix_get_config_proc(cd)) {
 		ts_info("no valid ic config found");
-	else
+#ifdef CONFIG_INPUT_TOUCHSCREEN_MMI
+		cd->need_update_cfg = 1;
+#endif
+	} else
 		ts_info("success get valid ic config");
 
-	/* step 2: get fw version and ic_info
+#ifndef CONFIG_INPUT_TOUCHSCREEN_MMI
+	ret = goodix_do_fw_update(cd->ic_configs[CONFIG_TYPE_NORMAL],
+			UPDATE_MODE_BLOCK | UPDATE_MODE_SRC_REQUEST);
+	if (ret)
+		ts_err("failed do fw update");
+#else
+	if (cd->board_data.fw_upgrade_drv) {
+		ts_info("upgrade fw by drv");
+		ret = goodix_do_fw_update(cd->ic_configs[CONFIG_TYPE_NORMAL],
+				UPDATE_MODE_BLOCK | UPDATE_MODE_SRC_REQUEST);
+		if (ret)
+			ts_err("failed do fw update");
+	}
+#endif
+	/* setp3: get fw version and ic_info
 	 * at this step we believe that the ic is in normal mode,
 	 * if the version info is invalid there must have some
 	 * problem we cann't cover so exit init directly.
@@ -2458,7 +2471,7 @@ static int goodix_later_init_thread(void *data)
 #ifdef CONFIG_INPUT_TOUCHSCREEN_MMI
 		goto stage2_init;
 #endif
-		goto err_out;
+		goto uninit_fw;
 	}
 	ret = hw_ops->get_ic_info(cd, &cd->ic_info);
 	if (ret) {
@@ -2466,7 +2479,7 @@ static int goodix_later_init_thread(void *data)
 #ifdef CONFIG_INPUT_TOUCHSCREEN_MMI
 		goto stage2_init;
 #endif
-		goto err_out;
+		goto uninit_fw;
 	}
 
 #ifndef CONFIG_INPUT_TOUCHSCREEN_MMI
@@ -2483,12 +2496,14 @@ stage2_init:
 	ret = goodix_ts_stage2_init(cd);
 	if (ret) {
 		ts_err("stage2 init failed");
-		goto err_out;
+		goto uninit_fw;
 	}
 	cd->init_stage = CORE_INIT_STAGE2;
 
 	return 0;
 
+uninit_fw:
+	goodix_fw_update_uninit();
 err_out:
 	ts_err("stage2 init failed");
 	cd->init_stage = CORE_INIT_FAIL;
@@ -2660,6 +2675,10 @@ static int goodix_ts_probe(struct platform_device *pdev)
 	if (ret)
 		ts_err("failed get goodix stylus clock");
 
+	/* generic notifier callback */
+	core_data->ts_notifier.notifier_call = goodix_generic_noti_callback;
+	goodix_ts_register_notifier(&core_data->ts_notifier);
+
 #ifdef CONFIG_INPUT_TOUCHSCREEN_MMI
 	ts_info("%s:goodix_ts_mmi_dev_register",__func__);
 	ret = goodix_ts_mmi_dev_register(pdev);
@@ -2761,6 +2780,7 @@ static int goodix_ts_remove(struct platform_device *pdev)
 	goodix_ts_mmi_dev_unregister(pdev);
 #endif
 
+	goodix_ts_unregister_notifier(&core_data->ts_notifier);
 #ifdef CONFIG_GTP_DDA_STYLUS
 	goodix_stylus_dda_exit();
 #endif
@@ -2782,18 +2802,13 @@ static int goodix_ts_remove(struct platform_device *pdev)
 			goodix_ts_esd_off(core_data);
 		goodix_ts_unregister_notifier(&ts_esd->esd_notifier);
 
+		goodix_fw_update_uninit();
 		goodix_ts_input_dev_remove(core_data);
 		goodix_ts_pen_dev_remove(core_data);
 		goodix_ts_sysfs_exit(core_data);
 		goodix_ts_procfs_exit(core_data);
 		goodix_ts_power_off(core_data);
 	}
-#ifdef CONFIG_GTP_MULTI_CONFIG
-	if (core_data->supplier) {
-		kfree(core_data->supplier);
-		core_data->supplier = NULL;
-	}
-#endif
 
 	return 0;
 }

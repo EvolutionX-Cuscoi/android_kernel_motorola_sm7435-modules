@@ -13,6 +13,10 @@ ifeq ($(TOUCHCLASS_MMI_GESTURE_POISON_EVENT),true)
 	KERNEL_CFLAGS += CONFIG_TOUCHCLASS_MMI_GESTURE_POISON_EVENT=y
 endif
 
+ifeq ($(TOUCHCLASS_MMI_MULTIWAY_UPDATE_FW),true)
+	KBUILD_OPTIONS += CONFIG_TOUCHCLASS_MMI_MULTIWAY_UPDATE_FW=y
+endif
+
 ifeq ($(DRM_PANEL_NOTIFICATIONS),true)
 	KBUILD_OPTIONS += CONFIG_DRM_PANEL_NOTIFICATIONS=y
 endif
@@ -33,7 +37,7 @@ ifeq ($(BOARD_USES_DOUBLE_TAP_CTRL),true)
 	KBUILD_OPTIONS += CONFIG_BOARD_USES_DOUBLE_TAP_CTRL=y
 endif
 
-ifeq ($(call is-board-platform-in-list, pineapple sun volcano), true)
+ifeq ($(call is-board-platform-in-list, pineapple sun), true)
 	KBUILD_OPTIONS += CONFIG_TOUCHSCREEN_DEVICE_VIRTUAL_PATH=y
 endif
 

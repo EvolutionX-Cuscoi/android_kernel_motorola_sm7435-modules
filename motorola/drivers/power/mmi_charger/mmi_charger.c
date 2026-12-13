@@ -942,22 +942,6 @@ static DEVICE_ATTR(force_charging_enable, 0644,
 		force_charging_enable_show,
 		force_charging_enable_store);
 
-static ssize_t force_charging_disable_show(struct device *dev,
-			struct device_attribute *attr,
-			char *buf)
-{
-	int state;
-
-	if (!this_chip) {
-		pr_err("mmi_charger: chip not valid\n");
-		return -ENODEV;
-	}
-
-	state = mmi_get_effective_voter(&this_chip->disable_charging_vote) >= 0;
-
-	return scnprintf(buf, CHG_SHOW_MAX_SIZE, "%d\n", state);
-}
-
 static ssize_t force_charging_disable_store(struct device *dev,
 			struct device_attribute *attr,
 			const char *buf, size_t count)
@@ -984,8 +968,8 @@ static ssize_t force_charging_disable_store(struct device *dev,
 	return count;
 }
 
-static DEVICE_ATTR(force_charging_disable, 0644,
-		force_charging_disable_show,
+static DEVICE_ATTR(force_charging_disable, 0200,
+		NULL,
 		force_charging_disable_store);
 
 static struct attribute * mmi_g[] = {
@@ -1574,7 +1558,7 @@ static void mmi_get_charger_info(struct mmi_charger_chip *chip,
 	mmi_get_cur_thermal_level(chip, &thermal_level);
 	charger->driver->get_batt_info(charger->driver->data, batt_info);
 	charger->driver->get_chg_info(charger->driver->data, chg_info);
-	mmi_dbg(chip, "[C:%s]: batt_mv %d, batt_ma %d, batt_soc %d,"
+	mmi_info(chip, "[C:%s]: batt_mv %d, batt_ma %d, batt_soc %d,"
 		" batt_temp %d, batt_status %d, batt_sn %s, batt_fv_mv %d,"
 		" batt_fcc_ma %d\n",
 		charger->driver->name,
@@ -1586,7 +1570,7 @@ static void mmi_get_charger_info(struct mmi_charger_chip *chip,
 		batt_info->batt_sn,
 		batt_info->batt_fv_mv,
 		batt_info->batt_fcc_ma);
-	mmi_dbg(chip, "[C:%s]: chrg_present %d, chrg_type %d, chrg_pmax_mw %d,"
+	mmi_info(chip, "[C:%s]: chrg_present %d, chrg_type %d, chrg_pmax_mw %d,"
 		" chrg_mv %d, chrg_ma %d, chrg_otg_enabled %d, thermal_level %d\n",
 		charger->driver->name,
 		chg_info->chrg_present,
@@ -1739,7 +1723,7 @@ static void mmi_update_charger_status(struct mmi_charger_chip *chip,
 
 	charger->battery->pending++;
 
-	mmi_dbg(chip, "[C:%s]: StepChg: %s, TempZone: %d, LimitMode: %d, DemoSuspend: %d\n",
+	mmi_info(chip, "[C:%s]: StepChg: %s, TempZone: %d, LimitMode: %d, DemoSuspend: %d\n",
 		charger->driver->name,
 		stepchg_str[(int)status->pres_chrg_step],
 		status->pres_temp_zone,
@@ -1751,7 +1735,6 @@ static void mmi_reset_charger_configure(struct mmi_charger_chip *chip,
 				struct mmi_charger *charger)
 {
 	charger->cfg.target_fv = charger->profile.max_fv_mv;
-	charger->cfg.max_fv = charger->profile.max_fv_mv;
 	charger->cfg.target_fcc = -EINVAL;
 	charger->cfg.chrg_iterm = charger->profile.chrg_iterm;
 	charger->cfg.fg_iterm = charger->profile.fg_iterm;
@@ -1855,16 +1838,15 @@ static void mmi_configure_charger(struct mmi_charger_chip *chip,
 	charger->driver->set_constraint(charger->driver->data, &charger->constraint);
 	charger->driver->config_charge(charger->driver->data, cfg);
 
-	mmi_dbg(chip, "[C:%s]: FV=%d, FCC=%d, CDIS=%d,"
-		" CSUS=%d, CRES=%d, CFULL=%d, MAX_FV=%d\n",
+	mmi_info(chip, "[C:%s]: FV=%d, FCC=%d, CDIS=%d,"
+		" CSUS=%d, CRES=%d, CFULL=%d\n",
 		charger->driver->name,
 		cfg->target_fv,
 		cfg->target_fcc,
 		cfg->charging_disable,
 		cfg->charger_suspend,
 		cfg->charging_reset,
-		cfg->full_charged,
-		cfg->max_fv);
+		cfg->full_charged);
 }
 
 static void mmi_notify_charger_event(struct mmi_charger_chip *chip, int type)

@@ -222,8 +222,7 @@ enum backlight_exp_current_align {
 	ALIGN_NONE,
 	ALIGN_BL_MAPPING_450,
 	ALIGN_BL_MAPPING_1000,
-	ALIGN_BL_MAPPING_GAMMA15,
-	ALIGN_BL_MAPPING_1050_29MA
+	ALIGN_BL_MAPPING_GAMMA15
 };
 
 struct aw99703_data {
@@ -244,8 +243,6 @@ struct aw99703_data {
 	unsigned int  pwm_mode;
 	unsigned int  map_type;
 	bool using_lsb;
-	bool skip_first_trans;
-	bool reset_trans_delay;
 	bool bl_reconfig_enable;
 	char panel_info[16];
 	unsigned int bl_slow_reg;

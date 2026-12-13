@@ -47,10 +47,6 @@ static ssize_t goodix_ts_stylus_mode_show(struct device *dev,
 		struct device_attribute *attr, char *buf);
 static ssize_t goodix_ts_sensitivity_store(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t size);
-#ifdef CONFIG_GTP_HARDWARE_STATUS
-static ssize_t goodix_ts_hardware_status_show(struct device *dev,
-		struct device_attribute *attr, char *buf);
-#endif
 #ifdef CONFIG_GTP_LAST_TIME
 static ssize_t goodix_ts_timestamp_show(struct device *dev,
 		struct device_attribute *attr, char *buf);
@@ -98,9 +94,6 @@ static DEVICE_ATTR(stylus_mode, (S_IRUGO | S_IWUSR | S_IWGRP),
 	goodix_ts_stylus_mode_show, goodix_ts_stylus_mode_store);
 static DEVICE_ATTR(sensitivity, (S_IRUGO | S_IWUSR | S_IWGRP),
 	NULL, goodix_ts_sensitivity_store);
-#ifdef CONFIG_GTP_HARDWARE_STATUS
-static DEVICE_ATTR(hardware_status, S_IRUGO, goodix_ts_hardware_status_show, NULL);
-#endif
 #ifdef CONFIG_GTP_LAST_TIME
 static DEVICE_ATTR(timestamp, S_IRUGO, goodix_ts_timestamp_show, NULL);
 #endif
@@ -180,9 +173,7 @@ static int goodix_ts_mmi_extend_attribute_group(struct device *dev, struct attri
 
 	if (core_data->board_data.stowed_mode_ctrl)
 		ADD_ATTR(stowed);
-#ifdef CONFIG_GTP_HARDWARE_STATUS
-	ADD_ATTR(hardware_status);
-#endif
+
 	if (core_data->board_data.pocket_mode_ctrl)
 		ADD_ATTR(pocket_mode);
 
@@ -949,23 +940,6 @@ exit:
 }
 #endif
 
-#ifdef CONFIG_GTP_HARDWARE_STATUS
-static ssize_t goodix_ts_hardware_status_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
-{
-	struct platform_device *pdev;
-	struct goodix_ts_core *core_data;
-	u8 hardware_status = 0;
-
-	dev = MMI_DEV_TO_TS_DEV(dev);
-	GET_GOODIX_DATA(dev);
-
-	hardware_status = core_data->open_status;
-	ts_info("Read touch hardware status = %d.\n", hardware_status);
-	return scnprintf(buf, PAGE_SIZE, "0x%02x", hardware_status);
-}
-#endif
-
 #ifdef CONFIG_ENABLE_GTP_VIRTUAL_FOD
 static ssize_t goodix_ts_fp_event_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
@@ -1267,6 +1241,16 @@ static int goodix_ts_mmi_methods_get_poweron(struct device *dev, void *idata) {
 	return 0;
 }
 
+static int goodix_ts_mmi_methods_get_flashprog(struct device *dev, void *idata) {
+	struct platform_device *pdev;
+	struct goodix_ts_core *core_data;
+
+	GET_GOODIX_DATA(dev);
+
+	TO_INT(idata) = core_data->update_status;
+	return 0;
+}
+
 static int goodix_ts_mmi_methods_drv_irq(struct device *dev, int state) {
 	int ret = -ENODEV;
 	struct platform_device *pdev;
@@ -1295,6 +1279,29 @@ static int goodix_ts_mmi_methods_reset(struct device *dev, int type) {
 	if (core_data->hw_ops->reset)
 		ret = core_data->hw_ops->reset(core_data, GOODIX_NORMAL_RESET_DELAY_MS);
 	return ret;
+}
+
+static int goodix_ts_firmware_update(struct device *dev, char *fwname) {
+	int ret = -ENODEV;
+	struct platform_device *pdev;
+	struct goodix_ts_core *core_data;
+
+	GET_GOODIX_DATA(dev);
+
+	ts_info("HW request update fw, %s", fwname);
+	/* set firmware image name */
+	if (core_data->set_fw_name)
+		core_data->set_fw_name(fwname);
+
+	if (false == core_data->board_data.fw_upgrade_drv) {
+		ts_info("upgrade fw by sh");
+		ret = goodix_do_fw_update(core_data->ic_configs[CONFIG_TYPE_NORMAL],
+					UPDATE_MODE_SRC_REQUEST | UPDATE_MODE_BLOCK | UPDATE_MODE_FORCE);
+	}
+	if (ret)
+		ts_err("failed do fw update");
+
+	return 0;
 }
 
 static int goodix_ts_mmi_methods_power(struct device *dev, int on) {
@@ -1464,7 +1471,6 @@ static int goodix_ts_mmi_panel_state(struct device *dev,
 static int goodix_ts_mmi_pre_resume(struct device *dev) {
 	struct platform_device *pdev;
 	struct goodix_ts_core *core_data;
-	int spend_time;
 
 	ts_info("Resume start");
 	GET_GOODIX_DATA(dev);
@@ -1474,15 +1480,6 @@ static int goodix_ts_mmi_pre_resume(struct device *dev) {
 	if (core_data->gesture_enabled) {
 		core_data->hw_ops->irq_enable(core_data, false);
 		disable_irq_wake(core_data->irq);
-	} else {
-		core_data->end_time = ktime_get();
-		spend_time = ktime_to_ms(ktime_sub(core_data->end_time, core_data->start_time));
-		ts_info("spend_time after power on: %dms", spend_time);
-		if ((spend_time > 0) && (spend_time < GOODIX_NORMAL_RESET_DELAY_MS)) {
-			msleep(GOODIX_NORMAL_RESET_DELAY_MS - spend_time);
-			core_data->end_time = 0;
-			core_data->start_time = 0;
-		}
 	}
 
 	return 0;
@@ -1899,6 +1896,7 @@ static struct ts_mmi_methods goodix_ts_mmi_methods = {
 	.get_irq_status = goodix_ts_mmi_methods_get_irq_status,
 	.get_drv_irq = goodix_ts_mmi_methods_get_drv_irq,
 	.get_poweron = goodix_ts_mmi_methods_get_poweron,
+	.get_flashprog = goodix_ts_mmi_methods_get_flashprog,
 	.get_active_region = goodix_ts_mmi_methods_get_active_region,
 	/* SET methods */
 	.reset =  goodix_ts_mmi_methods_reset,
@@ -1911,6 +1909,8 @@ static struct ts_mmi_methods goodix_ts_mmi_methods = {
 #ifdef GOODIX_PALM_SENSOR_EN
 	.palm_set_enable = goodix_ts_mmi_palm_set_enable,
 #endif
+	/* Firmware */
+	.firmware_update = goodix_ts_firmware_update,
 	/* vendor specific attribute group */
 	.extend_attribute_group = goodix_ts_mmi_extend_attribute_group,
 	/* PM callback */

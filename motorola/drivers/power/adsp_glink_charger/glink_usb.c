@@ -30,8 +30,6 @@
 
 #include "glink_device.h"
 
-#define ULOG_DURATION_MS	60000
-
 enum {
 	NOTIFY_EVENT_USB_LPD_STATUS,
 	NOTIFY_EVENT_USB_CID_STATUS,
@@ -299,7 +297,7 @@ static void glink_usb_work(struct work_struct *work)
 	if ((chip->usb_info.cid_st != -1 && usb_info.cid_st == -1) ||
             (!chip->usb_info.lpd_st && usb_info.lpd_st)) {
 		if (!lpd_ulog_triggered && !otg_ulog_triggered)
-			bm_ulog_enable_log(true, ULOG_DURATION_MS);
+			bm_ulog_enable_log(true);
 		lpd_ulog_triggered = true;
 		pr_err("LPD: present=%d, rsbu1=%d, rsbu2=%d, cc1=%d, cc2=%d,"
 			" dp=%d, dm=%d\n",
@@ -322,7 +320,7 @@ static void glink_usb_work(struct work_struct *work)
 	} else if ((usb_info.cid_st != -1 && chip->usb_info.cid_st == -1) ||
 		   (!usb_info.lpd_st && chip->usb_info.lpd_st)) {
 		if (lpd_ulog_triggered && !otg_ulog_triggered)
-			bm_ulog_enable_log(false, 0);
+			bm_ulog_enable_log(false);
 		lpd_ulog_triggered = false;
 		pr_warn("LPD: present=%d, rsbu1=%d, rsbu2=%d, cc1=%d, cc2=%d,"
 			" dp=%d, dm=%d\n",
@@ -365,12 +363,12 @@ static void glink_usb_work(struct work_struct *work)
 
 	if (usb_info.otg_st && !usb_info.vbus_st) {
 		if (!otg_ulog_triggered && !lpd_ulog_triggered)
-			bm_ulog_enable_log(true, ULOG_DURATION_MS);
+			bm_ulog_enable_log(true);
 		otg_ulog_triggered = true;
 		pr_err("OTG: vbus collapse\n");
 	} else if (usb_info.otg_st) {
 		if (otg_ulog_triggered && !lpd_ulog_triggered)
-			bm_ulog_enable_log(false, 0);
+			bm_ulog_enable_log(false);
 		otg_ulog_triggered = false;
 	}
 

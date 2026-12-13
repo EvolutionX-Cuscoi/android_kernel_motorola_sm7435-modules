@@ -16,6 +16,8 @@
 #define KERNEL_ABOVE_6_6
 #endif
 
+#undef pr_debug
+#define pr_debug pr_info
 
 /*********************************************************
  *
@@ -107,8 +109,7 @@ enum backlight_exp_current_align {
 	ALIGN_NONE,
 	ALIGN_BL_MAPPING_450,
 	ALIGN_BL_MAPPING_1000,
-	ALIGN_BL_MAPPING_GAMMA15,
-	ALIGN_BL_MAPPING_1050_29MA
+	ALIGN_BL_MAPPING_GAMMA15
 };
 
 struct ktd3136_data {

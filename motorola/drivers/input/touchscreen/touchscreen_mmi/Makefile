@@ -1,8 +1,3 @@
-KBUILD_OPTIONS += CONFIG_DRM_PANEL_EVENT_NOTIFICATIONS=y
-KBUILD_OPTIONS += CONFIG_BOARD_USES_DOUBLE_TAP_CTRL=y
-KBUILD_OPTIONS += CONFIG_DRM_DYNAMIC_REFRESH_RATE=y
-KBUILD_OPTIONS += CONFIG_BUILD_FOR_ANDROID_V=y
-
 all: modules
 
 modules:
@@ -17,5 +12,5 @@ modules_install:
 KBUILD_EXTRA_SYMBOLS += $(M)/../../../sensors/Module.symvers
 KBUILD_EXTRA_SYMBOLS += $(M)/../../../mmi_relay/Module.symvers
 ifneq ($(filter m y, $(CONFIG_DRM_DYNAMIC_REFRESH_RATE)),)
-KBUILD_EXTRA_SYMBOLS += $(M)/../../../../../qcom/opensource/display-drivers/msm/Module.symvers
+KBUILD_EXTRA_SYMBOLS += $(OUT_DIR)/../../vendor/qcom/opensource/display-drivers/msm/Module.symvers
 endif
