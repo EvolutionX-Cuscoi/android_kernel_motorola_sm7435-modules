@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2020-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/of_platform.h>
@@ -41,9 +41,6 @@
 #endif
 #if defined(CONFIG_MSM_VIDC_NEO)
 #include "msm_vidc_neo.h"
-#endif
-#if defined(CONFIG_MSM_VIDC_VIENNA)
-#include "msm_vidc_vienna.h"
 #endif
 #if defined(CONFIG_MSM_VIDC_IRIS2) || defined(CONFIG_MSM_VIDC_IRIS3)
 #include "msm_vidc_iris2.h"
@@ -285,15 +282,6 @@ static int msm_vidc_deinit_platform_variant(struct msm_vidc_core *core, struct d
 		return rc;
 	}
 #endif
-#if defined(CONFIG_MSM_VIDC_VIENNA)
-	if (of_device_is_compatible(dev->of_node, "qcom,msm-vidc-vienna")) {
-		rc = msm_vidc_deinit_platform_vienna(core, dev);
-		if (rc)
-			d_vpr_e("%s: failed msm-vidc-vienna with %d\n",
-				__func__, rc);
-		return rc;
-	}
-#endif
 
 	return rc;
 }
@@ -410,15 +398,6 @@ static int msm_vidc_init_platform_variant(struct msm_vidc_core *core, struct dev
 		rc = msm_vidc_init_platform_monaco(core, dev);
 		if (rc)
 			d_vpr_e("%s: failed with %d\n", __func__, rc);
-		return rc;
-	}
-#endif
-#if defined(CONFIG_MSM_VIDC_VIENNA)
-	if (of_device_is_compatible(dev->of_node, "qcom,msm-vidc-vienna")) {
-		rc = msm_vidc_init_platform_vienna(core, dev);
-		if (rc)
-			d_vpr_e("%s: failed msm-vidc-vienna with %d\n",
-				__func__, rc);
 		return rc;
 	}
 #endif
@@ -623,7 +602,6 @@ void msm_vidc_ddr_ubwc_config(
 	struct msm_vidc_platform_data *platform_data, u32 hbb_override_val)
 {
 	uint32_t ddr_type = DDR_TYPE_LPDDR5;
-	struct device_node *mem_node;
 
 	if (!platform_data || !platform_data->ubwc_config) {
 		d_vpr_e("%s: invalid params\n", __func__);
@@ -636,9 +614,9 @@ void msm_vidc_ddr_ubwc_config(
 		d_vpr_e("Failed to get ddr type, use LPDDR5\n");
 #endif
 
-	mem_node = of_find_node_by_path("/memory");
-	of_property_read_u32(mem_node, "ddr_device_type", &ddr_type);
-
+	if (platform_data->vpu_ver == VPU_VERSION_IRIS2_1PIPE) {
+		ddr_type = DDR_TYPE_LPDDR4X;
+	}
 	if (platform_data->ubwc_config &&
 		(ddr_type == DDR_TYPE_LPDDR4 ||
 		 ddr_type == DDR_TYPE_LPDDR4X))
