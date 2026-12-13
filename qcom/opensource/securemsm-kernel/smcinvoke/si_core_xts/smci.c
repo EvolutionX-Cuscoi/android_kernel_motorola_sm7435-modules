@@ -1,6 +1,6 @@
-/* SPDX-License-Identifier: GPL-2.0-only */
+// SPDX-License-Identifier: GPL-2.0-only
 /*
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #define pr_fmt(fmt) "smcinvoke: %s: " fmt, __func__
@@ -900,7 +900,7 @@ static void dequeue_and_put_txn(struct cb_txn *cb_txn)
 static int wait_for_pending_txn(struct server_info *si, struct cb_txn **cb_txn)
 {
 	int ret = 0;
-	struct cb_txn *t = NULL;
+	struct cb_txn *t;
 
 	DEFINE_WAIT_FUNC(wait, woken_wake_function);
 
@@ -1064,7 +1064,7 @@ static int cbo_dispatch(unsigned int context_id,
 	 * failed, then transaction has already been PROCESSED.
 	 */
 
-	errno = set_txn_state(cb_txn, XST_TIMEDOUT) ? cb_txn->errno : -ERESTARTSYS;
+	errno = set_txn_state(cb_txn, XST_TIMEDOUT) ? cb_txn->errno : -EINVAL;
 	pr_debug("%s invocation returned with %d (context_id %u).\n",
 		si_object_name(object), errno, context_id);
 	if (!errno)

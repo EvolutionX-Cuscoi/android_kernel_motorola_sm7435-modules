@@ -3,7 +3,7 @@
  * QTI Secure Execution Environment Communicator (QSEECOM) driver
  *
  * Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #define pr_fmt(fmt) "QSEECOM: %s: " fmt, __func__
@@ -153,14 +153,6 @@ enum qseecom_bandwidth_request_mode {
 	MEDIUM,
 	HIGH,
 };
-/**
- * For requests that get TZ busy, qseecom will
- * put them on hold and re-send them after TZ
- * free. The timeout for waiting TZ free is
- * 30 seconds.
- */
-#define TZ_BUSY_TIMEOUT_MSECS (30*1000)
-
 #define K_COPY_FROM_USER(err, dst, src, size) \
 	do {\
 		if (!(is_compat_task()))\
@@ -405,7 +397,7 @@ struct qseecom_control {
 	wait_queue_head_t register_lsnr_pending_wq;
 	struct task_struct *unregister_lsnr_kthread_task;
 	wait_queue_head_t unregister_lsnr_kthread_wq;
-	atomic_t unregister_lsnr_kthread_work_pending;
+	atomic_t unregister_lsnr_kthread_state;
 
 	struct list_head  unload_app_pending_list_head;
 	struct task_struct *unload_app_kthread_task;
@@ -558,7 +550,7 @@ static void __qseecom_free_coherent_buf(uint32_t size,
 static int __qseecom_scm_call2_locked(uint32_t smc_id, struct qseecom_scm_desc *desc)
 {
 	int ret = 0;
-	unsigned long tz_busy_timeout = msecs_to_jiffies(TZ_BUSY_TIMEOUT_MSECS);
+	int retry_count = 0;
 
 	if (!desc) {
 		pr_err("Invalid buffer pointer\n");
@@ -567,45 +559,15 @@ static int __qseecom_scm_call2_locked(uint32_t smc_id, struct qseecom_scm_desc *
 
 	do {
 		ret = qcom_scm_qseecom_call(smc_id, desc, false);
-		if (ret != -EBUSY && desc->ret[0] != -QSEE_RESULT_FAIL_APP_BUSY) {
-			break;
-		}
-		if(qseecom.app_block_ref_cnt == 0){
+		if ((ret == -EBUSY) || (desc && (desc->ret[0] == -QSEE_RESULT_FAIL_APP_BUSY))) {
 			mutex_unlock(&app_access_lock);
 			msleep(QSEECOM_SCM_EBUSY_WAIT_MS);
 			mutex_lock(&app_access_lock);
-			if(tz_busy_timeout >= msecs_to_jiffies(QSEECOM_SCM_EBUSY_WAIT_MS)){
-				tz_busy_timeout -= msecs_to_jiffies(QSEECOM_SCM_EBUSY_WAIT_MS);
-			} else {
-				tz_busy_timeout = 0;
-			}
-		} else {
-			mutex_unlock(&app_access_lock);
-			/* wait until no listener is active, or timeout/interrupted */
-			ret = wait_event_interruptible_timeout(qseecom.app_block_wq,
-				(!qseecom.app_block_ref_cnt), tz_busy_timeout);
-			mutex_lock(&app_access_lock);
-			/* no listner is active: re-send */
-			if(ret > 0){
-				tz_busy_timeout = ret;
-			}
-			/* interrupted or error */
-			else if (ret < 0){
-				pr_err("Waiting for TZ free is interrupted");
-				return ret;
-			} else {
-				/* timed out */
-				tz_busy_timeout = 0;
-			}
 		}
-		if(tz_busy_timeout == 0){
-			pr_err("Secure World has been busy for 30 seconds!");
-			ret = -EBUSY;
-			desc->ret[0] = -QSEE_RESULT_FAIL_APP_BUSY;
-			break;
-		}
-		pr_info_ratelimited("re-sending syscall with TZ busy");
-	} while (true);
+		if (retry_count == 33)
+			pr_warn("secure world has been busy for 1 second!\n");
+	} while (((ret == -EBUSY) || (desc && (desc->ret[0] == -QSEE_RESULT_FAIL_APP_BUSY))) &&
+			(retry_count++ < QSEECOM_SCM_EBUSY_MAX_RETRY));
 	return ret;
 }
 
@@ -1735,8 +1697,8 @@ static int qseecom_register_listener(struct qseecom_dev_handle *data,
 				list_empty(
 				&qseecom.unregister_lsnr_pending_list_head));
 			if (ret) {
-				pr_err("interrupted register_pending_wq %d, ret: %d\n",
-						rcvd_lstnr.listener_id, ret);
+				pr_err("interrupted register_pending_wq %d\n",
+						rcvd_lstnr.listener_id);
 				mutex_lock(&listener_access_lock);
 				return -ERESTARTSYS;
 			}
@@ -1898,7 +1860,7 @@ static void __qseecom_processing_pending_lsnr_unregister(void)
 						entry->data->listener.id);
 				/* don't process the entry if qseecom_release is not called*/
 				if (!entry->data->listener.release_called) {
-					pr_debug("listener release yet to be called for lstnr :%d\n",
+					pr_err("listener release yet to be called for lstnr :%d\n",
 						entry->data->listener.id);
 					pos = pos->next;
 					continue;
@@ -1934,25 +1896,24 @@ static void __qseecom_processing_pending_lsnr_unregister(void)
 
 static void __wakeup_unregister_listener_kthread(void)
 {
-	atomic_inc(&qseecom.unregister_lsnr_kthread_work_pending);
+	atomic_set(&qseecom.unregister_lsnr_kthread_state,
+				LSNR_UNREG_KT_WAKEUP);
 	wake_up_interruptible(&qseecom.unregister_lsnr_kthread_wq);
 }
 
 static int __qseecom_unregister_listener_kthread_func(void *data)
 {
 	while (!kthread_should_stop()) {
-		wait_event_interruptible(qseecom.unregister_lsnr_kthread_wq,
-			atomic_read(&qseecom.unregister_lsnr_kthread_work_pending) > 0 ||
-			kthread_should_stop());
-
-		/* Process all pending work */
-		while (atomic_dec_if_positive(&qseecom.unregister_lsnr_kthread_work_pending) >= 0) {
-			pr_debug("kthread to unregister listener is processing work, pending: %d\n",
-				 atomic_read(&qseecom.unregister_lsnr_kthread_work_pending));
-			__qseecom_processing_pending_lsnr_unregister();
-		}
+		wait_event_interruptible(
+			qseecom.unregister_lsnr_kthread_wq,
+			atomic_read(&qseecom.unregister_lsnr_kthread_state)
+				== LSNR_UNREG_KT_WAKEUP);
+		pr_debug("kthread to unregister listener is called %d\n",
+			atomic_read(&qseecom.unregister_lsnr_kthread_state));
+		__qseecom_processing_pending_lsnr_unregister();
+		atomic_set(&qseecom.unregister_lsnr_kthread_state,
+				LSNR_UNREG_KT_SLEEP);
 	}
-
 	pr_warn("kthread to unregister listener stopped\n");
 	return 0;
 }
@@ -3357,15 +3318,6 @@ static int qseecom_prepare_unload_app(struct qseecom_dev_handle *data)
 
 	if (!memcmp(data->client.app_name, "keymaste", strlen("keymaste"))) {
 		pr_debug("Do not add keymaster app from tz to unload list\n");
-		/* release the associated dma-buf */
-		if (data->client.dmabuf) {
-			qseecom_vaddr_unmap(data->client.sb_virt, data->client.sgt,
-				data->client.attach, data->client.dmabuf);
-			MAKE_NULL(data->client.sgt,
-				data->client.attach, data->client.dmabuf);
-		}
-		data->released = true;
-		__qseecom_free_tzbuf(&data->sglistinfo_shm);
 		return 0;
 	}
 
@@ -9771,7 +9723,8 @@ static int qseecom_create_kthreads(void)
 		pr_err("fail to create kthread to unreg lsnr, rc = %x\n", rc);
 		return rc;
 	}
-	atomic_set(&qseecom.unregister_lsnr_kthread_work_pending, 0);
+	atomic_set(&qseecom.unregister_lsnr_kthread_state,
+					LSNR_UNREG_KT_SLEEP);
 
 	/*create a kthread to process pending ta unloading task */
 	qseecom.unload_app_kthread_task = kthread_run(
@@ -9915,11 +9868,8 @@ exit_unregister_bridge:
 	return rc;
 }
 
-#if KERNEL_VERSION(6, 10, 0) > LINUX_VERSION_CODE
+
 static int qseecom_remove(struct platform_device *pdev)
-#else
-static void qseecom_remove(struct platform_device *pdev)
-#endif
 {
 	struct qseecom_registered_kclient_list *kclient = NULL;
 	struct qseecom_registered_kclient_list *kclient_tmp = NULL;
@@ -9963,9 +9913,7 @@ static void qseecom_remove(struct platform_device *pdev)
 	qseecom_deinit_clk();
 	qseecom_release_ce_data();
 	qseecom_deinit_dev();
-#if KERNEL_VERSION(6, 10, 0) > LINUX_VERSION_CODE
 	return ret;
-#endif
 }
 
 static int qseecom_suspend(struct platform_device *pdev, pm_message_t state)

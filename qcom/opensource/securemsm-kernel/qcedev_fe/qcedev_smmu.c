@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Copyright (c) 2023-2025 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2023-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/dma-mapping.h>
@@ -254,10 +254,8 @@ int qcedev_check_and_map_buffer(void *handle,
 		}
 		binfo->ion_buf.buf_ion_fd = fd;
 		buf = dma_buf_get(fd);
-		if (IS_ERR_OR_NULL(buf)) {
-			rc = -EINVAL;
-			goto error;
-		}
+		if (IS_ERR_OR_NULL(buf))
+			return -EINVAL;
 		rc = msm_gpce_ion_smmu_map(buf, binfo, drv_handles);
 		if (rc) {
 			pr_err("%s: err: failed to map fd (%d) error = %d\n",
@@ -267,6 +265,10 @@ int qcedev_check_and_map_buffer(void *handle,
 		*vaddr = binfo->ion_buf.smmu_device_address;
 		mapped_size = binfo->ion_buf.mapped_buf_size;
 		atomic_inc(&binfo->ref_count);
+		/* Add buffer mapping information to regd buffer list */
+		mutex_lock(&qce_hndl->registeredbufs.lock);
+		list_add_tail(&binfo->list, &qce_hndl->registeredbufs.list);
+		mutex_unlock(&qce_hndl->registeredbufs.lock);
 	}
 	/* Make sure the offset is within the mapped range */
 	if (offset >= mapped_size) {
@@ -276,14 +278,6 @@ int qcedev_check_and_map_buffer(void *handle,
 		rc = -ERANGE;
 		goto unmap;
 	}
-
-	if (!found) {
-		/* Add buffer mapping information to regd buffer list */
-		mutex_lock(&qce_hndl->registeredbufs.lock);
-		list_add_tail(&binfo->list, &qce_hndl->registeredbufs.list);
-		mutex_unlock(&qce_hndl->registeredbufs.lock);
-	}
-
 	/* return the mapped virtual address adjusted by offset */
 	*vaddr += offset;
 
@@ -291,6 +285,9 @@ int qcedev_check_and_map_buffer(void *handle,
 unmap:
 	if (!found) {
 		msm_gpce_ion_smmu_unmap(&(binfo->ion_buf), drv_handles);
+		mutex_lock(&qce_hndl->registeredbufs.lock);
+		list_del(&binfo->list);
+		mutex_unlock(&qce_hndl->registeredbufs.lock);
 	}
 error:
 	kfree(binfo);
