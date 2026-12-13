@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <dt-bindings/power/qcom-rpmpd.h>
@@ -67,6 +67,17 @@ static inline int adreno_gmu_chipid_based(struct adreno_device *adreno_dev)
 {
 	return adreno_is_gen7_0_0(adreno_dev) || adreno_is_gen7_0_1(adreno_dev) ||
 		adreno_is_gen7_4_0(adreno_dev) || adreno_is_gen7_3_0(adreno_dev);
+}
+
+/**
+ * adreno_gmu_ab_support() - Return true for targets where AB voting
+ * is supported through GMU
+ * @adreno_dev: A pointer to the adreno_device
+ */
+static inline int adreno_gmu_ab_support(struct adreno_device *adreno_dev)
+{
+	return adreno_is_gen7_9_0(adreno_dev) || adreno_is_gen7_9_1(adreno_dev) ||
+		adreno_is_gen7_11_0(adreno_dev);
 }
 
 static ssize_t log_stream_enable_store(struct kobject *kobj,
@@ -501,7 +512,7 @@ static int find_vma_block(struct gen7_gmu_device *gmu, u32 addr, u32 size)
 {
 	int i;
 
-	for (i = 0; i < gmu->num_vmas; i++) {
+	for (i = 0; i < GMU_MEM_TYPE_MAX; i++) {
 		struct gmu_vma_entry *vma = &gmu->vma[i];
 
 		if ((addr >= vma->start) &&
@@ -959,7 +970,6 @@ void gen7_gmu_register_config(struct adreno_device *adreno_dev)
 {
 	struct gen7_gmu_device *gmu = to_gen7_gmu(adreno_dev);
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
-	const struct adreno_gen7_core *gen7_core = to_gen7_core(adreno_dev);
 	u32 val;
 
 	/* Clear any previously set cm3 fault */
@@ -987,17 +997,6 @@ void gen7_gmu_register_config(struct adreno_device *adreno_dev)
 	 * straight in to NMI handler without executing __main code
 	 */
 	gmu_core_regwrite(device, GEN7_GMU_CM3_CFG, 0x4052);
-
-	/* Set up GBIF registers from the GPU core definition */
-	kgsl_regmap_multi_write(&device->regmap, gen7_core->gbif,
-		gen7_core->gbif_count);
-
-	if (adreno_is_gen7_9_x(adreno_dev))
-		kgsl_regrmw(device, GEN7_GBIF_CX_CONFIG, GENMASK(31, 29),
-				FIELD_PREP(GENMASK(31, 29), 1));
-	else if (adreno_is_gen7_14_0_family(adreno_dev))
-		kgsl_regrmw(device, GEN7_GBIF_CX_CONFIG, GENMASK(31, 29),
-				FIELD_PREP(GENMASK(31, 29), 2));
 
 	/**
 	 * We may have asserted gbif halt as part of reset sequence which may
@@ -2069,14 +2068,12 @@ static int gen7_gmu_first_boot(struct adreno_device *adreno_dev)
 	if (ret)
 		goto err;
 
-	if (adreno_dev->gmu_ab &&
+	if (adreno_gmu_ab_support(adreno_dev) &&
 		gen7_hfi_send_get_value(adreno_dev, HFI_VALUE_GMU_AB_VOTE, 0) == 1 &&
 		!WARN_ONCE(!adreno_dev->gpucore->num_ddr_channels,
 			"Number of DDR channel is not specified in gpu core")) {
+		adreno_dev->gmu_ab = true;
 		set_bit(ADRENO_DEVICE_GMU_AB, &adreno_dev->priv);
-	} else {
-		/* If gmu_ab feature flag is enabled but GMU doesn't support it, set it to false */
-		adreno_dev->gmu_ab = false;
 	}
 
 	icc_set_bw(pwr->icc_path, 0, 0);
@@ -2330,7 +2327,7 @@ static void gen7_free_gmu_globals(struct gen7_gmu_device *gmu)
 
 		iommu_unmap(device->gmu_core.domain, md->gmuaddr, md->size);
 
-		if (TEST_FLAG(KGSL_MEMDESC_SYSMEM, &md->priv))
+		if (md->priv & KGSL_MEMDESC_SYSMEM)
 			kgsl_sharedmem_free(md);
 
 		memset(md, 0, sizeof(*md));
@@ -2579,9 +2576,7 @@ int gen7_gmu_probe(struct kgsl_device *device,
 		goto error;
 
 	gmu->vma = gen7_gmu_vma;
-	gmu->num_vmas = ARRAY_SIZE(gen7_gmu_vma);
-
-	for (i = 0; i < gmu->num_vmas; i++) {
+	for (i = 0; i < ARRAY_SIZE(gen7_gmu_vma); i++) {
 		struct gmu_vma_entry *vma = &gen7_gmu_vma[i];
 
 		vma->vma_root = RB_ROOT;
@@ -2592,9 +2587,6 @@ int gen7_gmu_probe(struct kgsl_device *device,
 	ret = gen7_gmu_reg_probe(adreno_dev);
 	if (ret)
 		goto error;
-
-	if (ADRENO_FEATURE(adreno_dev, ADRENO_GMU_AB))
-		adreno_dev->gmu_ab = true;
 
 	/* Populates RPMh configurations */
 	ret = gen7_build_rpmh_tables(adreno_dev);

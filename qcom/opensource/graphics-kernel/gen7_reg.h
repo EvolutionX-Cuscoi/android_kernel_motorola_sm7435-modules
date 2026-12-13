@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef _GEN7_REG_H
@@ -108,9 +108,6 @@
 #define GEN7_CP_IB2_BASE                 0x92b
 #define GEN7_CP_IB2_BASE_HI              0x92c
 #define GEN7_CP_IB2_REM_SIZE             0x92d
-#define GEN7_CP_IB3_BASE                 0xa67
-#define GEN7_CP_IB3_BASE_HI              0xa68
-#define GEN7_CP_IB3_REM_SIZE             0xa69
 #define GEN7_CP_ALWAYS_ON_COUNTER_LO     0x980
 #define GEN7_CP_ALWAYS_ON_COUNTER_HI     0x981
 #define GEN7_CP_ALWAYS_ON_CONTEXT_LO     0x982
@@ -910,7 +907,6 @@
 
 /* SP registers */
 #define GEN7_SP_NC_MODE_CNTL                0xae02
-#define GEN7_SP_CHICKEN_BITS_2              0xae09
 #define GEN7_SP_PERFCTR_HLSQ_SEL_0          0xae60
 #define GEN7_SP_PERFCTR_HLSQ_SEL_1          0xae61
 #define GEN7_SP_PERFCTR_HLSQ_SEL_2          0xae62
@@ -953,7 +949,6 @@
 #define GEN7_SP_PERFCTR_SP_SEL_33           0xaea1
 #define GEN7_SP_PERFCTR_SP_SEL_34           0xaea2
 #define GEN7_SP_PERFCTR_SP_SEL_35           0xaea3
-#define GEN7_SP_LPAC_CHICKEN_BITS_2         0xaf84
 
 /* TP registers */
 #define GEN7_TPL1_DBG_ECO_CNTL1             0xb602
@@ -1256,7 +1251,6 @@
 /* GPUCC registers */
 #define GEN7_11_0_GPU_CC_CX_CFG_GDSCR		0x26424
 #define GEN7_GPU_CC_CX_CFG_GDSCR		0x26443
-#define GEN7_17_0_GPU_CC_CX_CFG_GDSCR		0x26445
 #define GEN7_GPU_CC_GX_DOMAIN_MISC3		0x26541
 
 /* GPU RSC sequencer registers */

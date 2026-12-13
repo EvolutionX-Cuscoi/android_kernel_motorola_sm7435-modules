@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/debugfs.h>
@@ -177,11 +177,6 @@ static const u32 gen7_9_x_ifpc_pwrup_reglist[] = {
 	GEN7_TPL1_BICUBIC_WEIGHTS_TABLE_2,
 	GEN7_TPL1_BICUBIC_WEIGHTS_TABLE_3,
 	GEN7_TPL1_BICUBIC_WEIGHTS_TABLE_4,
-};
-
-static const u32 gen7_2_0_ifpc_pwrup_reglist[] = {
-	GEN7_SP_CHICKEN_BITS_2,
-	GEN7_SP_LPAC_CHICKEN_BITS_2,
 };
 
 static const struct gen7_pwrup_extlist gen7_pwrup_extlist_cb[] = {
@@ -600,16 +595,6 @@ static void gen7_patch_pwrup_reglist(struct adreno_device *adreno_dev)
 	lock->ifpc_list_len = reglist[items].count;
 	items++;
 
-	if (adreno_is_gen7_2_0(adreno_dev) || adreno_is_gen7_2_1(adreno_dev) ||
-		adreno_is_gen7_6_0(adreno_dev)) {
-		if (adreno_dev->lpac_enabled) {
-			reglist[items].regs = gen7_2_0_ifpc_pwrup_reglist;
-			reglist[items].count = ARRAY_SIZE(gen7_2_0_ifpc_pwrup_reglist);
-			lock->ifpc_list_len += reglist[items].count;
-			items++;
-		}
-	}
-
 	if (adreno_is_gen7_9_x(adreno_dev)) {
 		reglist[items].regs = gen7_9_x_ifpc_pwrup_reglist;
 		reglist[items].count = ARRAY_SIZE(gen7_9_x_ifpc_pwrup_reglist);
@@ -807,9 +792,10 @@ int gen7_start(struct adreno_device *adreno_dev)
 	struct cpu_gpu_lock *pwrup_lock = adreno_dev->pwrup_reglist->hostptr;
 	u64 uche_trap_base = gen7_get_uche_trap_base();
 
-	/* Set up GX GBIF registers */
-	kgsl_regwrite(device, GEN7_RBBM_GBIF_CLIENT_QOS_CNTL,
-		      (adreno_is_gen7_3_0(adreno_dev)) ? 0x00000003 : 0x2120212);
+	/* Set up GBIF registers from the GPU core definition */
+	kgsl_regmap_multi_write(&device->regmap, gen7_core->gbif,
+		gen7_core->gbif_count);
+
 	kgsl_regwrite(device, GEN7_UCHE_GBIF_GX_CONFIG, 0x10240e0);
 
 	/* Make all blocks contribute to the GPU BUSY perf counter */
@@ -976,6 +962,13 @@ int gen7_start(struct adreno_device *adreno_dev)
 	if (ADRENO_FEATURE(adreno_dev, ADRENO_AQE))
 		kgsl_regwrite(device, GEN7_CP_AQE_APRIV_CNTL, BIT(0));
 
+	if (adreno_is_gen7_9_x(adreno_dev))
+		kgsl_regrmw(device, GEN7_GBIF_CX_CONFIG, GENMASK(31, 29),
+				FIELD_PREP(GENMASK(31, 29), 1));
+	else if (adreno_is_gen7_14_0(adreno_dev))
+		kgsl_regrmw(device, GEN7_GBIF_CX_CONFIG, GENMASK(31, 29),
+				FIELD_PREP(GENMASK(31, 29), 2));
+
 	/*
 	 * CP Icache prefetch brings no benefit on few gen7 variants because of
 	 * the prefetch granularity size.
@@ -989,15 +982,6 @@ int gen7_start(struct adreno_device *adreno_dev)
 		/* Avoid configuring LPAC pipe on targets which do not have LPAC. */
 		if (adreno_dev->lpac_enabled)
 			kgsl_regwrite(device, GEN7_CP_LPAC_CHICKEN_DBG, 0x1);
-	}
-
-	/* Disable L0 STCHE to avoid deadlock in GPU pipeline */
-	if (adreno_is_gen7_2_0(adreno_dev) || adreno_is_gen7_2_1(adreno_dev) ||
-		adreno_is_gen7_6_0(adreno_dev)) {
-		if (adreno_dev->lpac_enabled) {
-			kgsl_regwrite(device, GEN7_SP_CHICKEN_BITS_2, BIT(4));
-			kgsl_regwrite(device, GEN7_SP_LPAC_CHICKEN_BITS_2, BIT(4));
-		}
 	}
 
 	_set_secvid(device);
@@ -1787,7 +1771,6 @@ int gen7_probe_common(struct platform_device *pdev,
 {
 	const struct adreno_gpudev *gpudev = gpucore->gpudev;
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
-	struct kgsl_pwrctrl *pwr = &device->pwrctrl;
 	const struct adreno_gen7_core *gen7_core = container_of(gpucore,
 			struct adreno_gen7_core, base);
 	int ret;
@@ -1802,14 +1785,9 @@ int gen7_probe_common(struct platform_device *pdev,
 
 	kgsl_pwrscale_fast_bus_hint(gen7_core->fast_bus_hint);
 
-	pwr->rt_bus_hint = gen7_core->rt_bus_hint;
-
-	if (adreno_is_gen7_11_0(adreno_dev))
-		pwr->cx_cfg_gdsc_offset = GEN7_11_0_GPU_CC_CX_CFG_GDSCR;
-	else if (adreno_is_gen7_17_0(adreno_dev))
-		pwr->cx_cfg_gdsc_offset = GEN7_17_0_GPU_CC_CX_CFG_GDSCR;
-	else
-		pwr->cx_cfg_gdsc_offset = GEN7_GPU_CC_CX_CFG_GDSCR;
+	device->pwrctrl.rt_bus_hint = gen7_core->rt_bus_hint;
+	device->pwrctrl.cx_cfg_gdsc_offset = adreno_is_gen7_11_0(adreno_dev) ?
+					GEN7_11_0_GPU_CC_CX_CFG_GDSCR : GEN7_GPU_CC_CX_CFG_GDSCR;
 
 	ret = adreno_device_probe(pdev, adreno_dev);
 	if (ret)
@@ -2313,11 +2291,11 @@ static void gen7_lpac_fault_header(struct adreno_device *adreno_dev,
 	kgsl_regread(device, GEN7_RBBM_STATUS, &status);
 	kgsl_regread(device, GEN7_CP_LPAC_RB_RPTR, &lpac_rptr);
 	kgsl_regread(device, GEN7_CP_LPAC_RB_WPTR, &lpac_wptr);
-	kgsl_regread64(device, GEN7_CP_LPAC_IB1_BASE,
-		       GEN7_CP_LPAC_IB1_BASE_HI, &lpac_ib1base);
+	kgsl_regread64(device, GEN7_CP_LPAC_IB1_BASE_HI,
+		       GEN7_CP_LPAC_IB1_BASE, &lpac_ib1base);
 	kgsl_regread(device, GEN7_CP_LPAC_IB1_REM_SIZE, &lpac_ib1sz);
-	kgsl_regread64(device, GEN7_CP_LPAC_IB2_BASE,
-		       GEN7_CP_LPAC_IB2_BASE_HI, &lpac_ib2base);
+	kgsl_regread64(device, GEN7_CP_LPAC_IB2_BASE_HI,
+		       GEN7_CP_LPAC_IB2_BASE, &lpac_ib2base);
 	kgsl_regread(device, GEN7_CP_LPAC_IB2_REM_SIZE, &lpac_ib2sz);
 
 	pr_context(device, drawobj_lpac->context,

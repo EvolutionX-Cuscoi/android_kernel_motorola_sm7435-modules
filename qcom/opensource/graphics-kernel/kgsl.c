@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2008-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <uapi/linux/sched/types.h>
@@ -37,7 +37,6 @@
 #include "kgsl_sync.h"
 #include "kgsl_sysfs.h"
 #include "kgsl_trace.h"
-#include "kgsl_util.h"
 /* Instantiate tracepoints */
 #define CREATE_TRACE_POINTS
 #include "kgsl_power_trace.h"
@@ -331,7 +330,7 @@ static void kgsl_destroy_ion(struct kgsl_memdesc *memdesc)
 		struct kgsl_mem_entry, memdesc);
 	struct kgsl_dma_buf_meta *metadata = entry->priv_data;
 
-	if (TEST_FLAG(KGSL_MEMDESC_MAPPED, &memdesc->priv))
+	if (memdesc->priv & KGSL_MEMDESC_MAPPED)
 		return;
 
 	if (metadata != NULL) {
@@ -363,7 +362,7 @@ static void kgsl_destroy_anon(struct kgsl_memdesc *memdesc)
 	struct scatterlist *sg;
 	struct page *page;
 
-	if (TEST_FLAG(KGSL_MEMDESC_MAPPED, &memdesc->priv))
+	if (memdesc->priv & KGSL_MEMDESC_MAPPED)
 		return;
 
 	for_each_sg(memdesc->sgt->sgl, sg, memdesc->sgt->nents, i) {
@@ -571,7 +570,7 @@ static void kgsl_mem_entry_detach_process(struct kgsl_mem_entry *entry)
 
 	kgsl_sharedmem_put_gpuaddr(&entry->memdesc);
 
-	if (TEST_FLAG(KGSL_MEMDESC_RECLAIMED, &entry->memdesc.priv))
+	if (entry->memdesc.priv & KGSL_MEMDESC_RECLAIMED)
 		atomic_sub(entry->memdesc.page_count,
 					&entry->priv->unpinned_page_count);
 
@@ -1114,7 +1113,7 @@ static void _log_gpu_work_events(struct work_struct *work)
 
 static void kgsl_work_period_timer(struct timer_list *t)
 {
-	struct kgsl_device *device = kgsl_timer_container_of(device, t, work_period_timer);
+	struct kgsl_device *device = from_timer(device, t, work_period_timer);
 
 	queue_work(kgsl_driver.lockless_workqueue, &device->work_period_ws);
 }
@@ -3028,15 +3027,16 @@ static int kgsl_setup_anon_useraddr(struct kgsl_device *device, struct kgsl_page
 	entry->memdesc.ops = &kgsl_usermem_ops;
 
 	if (kgsl_memdesc_use_cpu_map(&entry->memdesc)) {
+
 		/* Register the address in the database */
 		ret = kgsl_mmu_set_svm_region(pagetable,
-			&entry->memdesc, (uint64_t) hostptr, (uint64_t) size);
+			(uint64_t) hostptr, (uint64_t) size);
 
 		/* if OOM, retry once after flushing lockless_workqueue */
 		if (ret == -ENOMEM) {
 			flush_workqueue(kgsl_driver.lockless_workqueue);
 			ret = kgsl_mmu_set_svm_region(pagetable,
-				&entry->memdesc, (uint64_t) hostptr, (uint64_t) size);
+				(uint64_t) hostptr, (uint64_t) size);
 		}
 
 		if (ret)
@@ -3140,7 +3140,7 @@ static long _gpuobj_map_dma_buf(struct kgsl_device *device,
 		if (!check_and_warn_secured(device))
 			return -ENOTSUPP;
 
-		SET_FLAG(KGSL_MEMDESC_SECURE, &entry->memdesc.priv);
+		entry->memdesc.priv |= KGSL_MEMDESC_SECURE;
 	}
 
 	if (copy_struct_from_user(&buf, sizeof(buf),
@@ -3317,7 +3317,7 @@ static int _map_usermem_dma_buf(struct kgsl_device *device,
 		if (!check_and_warn_secured(device))
 			return -EOPNOTSUPP;
 
-		SET_FLAG(KGSL_MEMDESC_SECURE, &entry->memdesc.priv);
+		entry->memdesc.priv |= KGSL_MEMDESC_SECURE;
 	}
 
 	dmabuf = dma_buf_get(fd);
@@ -3344,7 +3344,7 @@ static int _map_usermem_dma_buf(struct kgsl_device *device,
 static int verify_secure_access(struct kgsl_device *device,
 	struct kgsl_mem_entry *entry, struct dma_buf *dmabuf)
 {
-	bool secure = TEST_FLAG(KGSL_MEMDESC_SECURE, &entry->memdesc.priv);
+	bool secure = entry->memdesc.priv & KGSL_MEMDESC_SECURE;
 	uint32_t *vmid_list = NULL, *perms_list = NULL;
 	uint32_t nelems = 0;
 	int i;
@@ -4192,7 +4192,7 @@ gpumem_alloc_vbo_entry(struct kgsl_device_private *dev_priv,
 	}
 
 	if (flags & KGSL_MEMFLAGS_SECURE)
-		SET_FLAG(KGSL_MEMDESC_SECURE, &entry->memdesc.priv);
+		entry->memdesc.priv |= KGSL_MEMDESC_SECURE;
 
 	ret = kgsl_mem_entry_attach_to_process(device, private, entry);
 	if (ret)
@@ -4286,7 +4286,7 @@ struct kgsl_mem_entry *gpumem_alloc_entry(
 			(!(flags & KGSL_MEMFLAGS_IOCOHERENT) &&
 			 !(cachemode == KGSL_CACHEMODE_WRITEBACK) &&
 			!(cachemode == KGSL_CACHEMODE_WRITETHROUGH))))
-		SET_FLAG(KGSL_MEMDESC_CAN_RECLAIM, &entry->memdesc.priv);
+		entry->memdesc.priv |= KGSL_MEMDESC_CAN_RECLAIM;
 
 	kgsl_process_add_stats(private,
 			kgsl_memdesc_usermem_type(&entry->memdesc),
@@ -4602,10 +4602,8 @@ static void kgsl_gpumem_vm_open(struct vm_area_struct *vma)
 {
 	struct kgsl_mem_entry *entry = vma->vm_private_data;
 
-	if (!kgsl_mem_entry_get(entry)) {
+	if (!kgsl_mem_entry_get(entry))
 		vma->vm_private_data = NULL;
-		return;
-	}
 
 	atomic_inc(&entry->map_count);
 }
@@ -4703,11 +4701,29 @@ static unsigned long _gpu_set_svm_region(struct kgsl_process_private *private,
 {
 	int ret;
 
-	ret = kgsl_mmu_set_svm_region(private->pagetable,  &entry->memdesc,
-		(uint64_t) addr, (uint64_t) size);
+	/*
+	 * Protect access to the gpuaddr here to prevent multiple vmas from
+	 * trying to map a SVM region at the same time
+	 */
+	spin_lock(&entry->memdesc.lock);
 
-	if (ret != 0)
+	if (entry->memdesc.gpuaddr) {
+		spin_unlock(&entry->memdesc.lock);
+		return (unsigned long) -EBUSY;
+	}
+
+	ret = kgsl_mmu_set_svm_region(private->pagetable, (uint64_t) addr,
+		(uint64_t) size);
+
+	if (ret != 0) {
+		spin_unlock(&entry->memdesc.lock);
 		return (unsigned long) ret;
+	}
+
+	entry->memdesc.gpuaddr = (uint64_t) addr;
+	spin_unlock(&entry->memdesc.lock);
+
+	entry->memdesc.pagetable = private->pagetable;
 
 	ret = kgsl_mmu_map(private->pagetable, &entry->memdesc);
 	if (ret) {
@@ -5319,8 +5335,6 @@ void kgsl_core_exit(void)
 
 int __init kgsl_core_init(void)
 {
-	static u64 dma_mask = (u64)DMA_BIT_MASK(64);
-	static struct device_dma_parameters dma_parms;
 	int result = 0;
 
 	KGSL_BOOT_MARKER("KGSL Init");
@@ -5370,13 +5384,6 @@ int __init kgsl_core_init(void)
 		pr_err("kgsl: driver_register failed\n");
 		goto err;
 	}
-
-	kgsl_driver.virtdev.dma_mask = &dma_mask;
-	kgsl_driver.virtdev.dma_parms = &dma_parms;
-
-	dma_set_max_seg_size(&kgsl_driver.virtdev, (u32)DMA_BIT_MASK(32));
-
-	set_dma_ops(&kgsl_driver.virtdev, NULL);
 
 	/* Make kobjects in the virtual device for storing statistics */
 

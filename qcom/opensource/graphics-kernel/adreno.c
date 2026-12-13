@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2002,2007-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 #include <linux/component.h>
 #include <linux/delay.h>
@@ -31,7 +31,6 @@
 #include "adreno_pm4types.h"
 #include "adreno_trace.h"
 #include "kgsl_bus.h"
-#include "kgsl_power_trace.h"
 #include "kgsl_reclaim.h"
 #include "kgsl_trace.h"
 #include "kgsl_util.h"
@@ -1199,7 +1198,6 @@ static void adreno_setup_device(struct adreno_device *adreno_dev)
 	mutex_init(&adreno_dev->dev.mutex);
 	mutex_init(&adreno_dev->dev.file_mutex);
 	mutex_init(&adreno_dev->fault_recovery_mutex);
-	mutex_init(&adreno_dev->dcvs_tuning_mutex);
 	INIT_LIST_HEAD(&adreno_dev->dev.globals);
 
 	/* Set the fault tolerance policy to replay, skip, throttle */
@@ -1407,12 +1405,12 @@ int adreno_device_probe(struct platform_device *pdev,
 
 	/*
 	 * Force no write allocate for A5x, A6x and all gen7 targets
-	 * except gen_7_9_x and gen_7_14_0_family. gen_7_9_x and gen_7_14_0_family
+	 * except gen_7_9_x and gen_7_14_0. gen_7_9_x and gen_7_14_0
 	 * use write allocate.
 	 */
 	if (adreno_is_a5xx(adreno_dev) || adreno_is_a6xx(adreno_dev) ||
 		(adreno_is_gen7(adreno_dev) && !adreno_is_gen7_9_x(adreno_dev) &&
-		!adreno_is_gen7_14_0_family(adreno_dev)))
+		!adreno_is_gen7_14_0(adreno_dev)))
 		kgsl_mmu_set_feature(device, KGSL_MMU_FORCE_LLCC_NWA);
 
 	 /* Bind the components before doing the KGSL platform probe. */
@@ -1444,7 +1442,8 @@ int adreno_device_probe(struct platform_device *pdev,
 	/* Probe for the optional CX_MISC block */
 	kgsl_regmap_add_region(&device->regmap, pdev, "cx_misc", NULL, NULL);
 
-	kgsl_regmap_add_region(&device->regmap, pdev, "isense_cntl", NULL, NULL);
+	if (kgsl_regmap_add_region(&device->regmap, pdev, "isense_cntl", NULL, NULL) == 0)
+		adreno_dev->isense_reg_mapped = true;
 
 	/* Allocate the memstore for storing timestamps and other useful info */
 
@@ -3458,25 +3457,16 @@ static int adreno_gpu_clock_set(struct kgsl_device *device, u32 pwrlevel)
 	const struct adreno_power_ops *ops = ADRENO_POWER_OPS(adreno_dev);
 	struct kgsl_pwrctrl *pwr = &device->pwrctrl;
 	struct kgsl_pwrlevel *pl = &pwr->pwrlevels[pwrlevel];
-	u32 prev_pwrlevel = pwr->previous_pwrlevel;
 	int ret;
 
-	if (ops->gpu_clock_set) {
-		ret = ops->gpu_clock_set(adreno_dev, pwrlevel);
-	} else {
-		ret = clk_set_rate(pwr->grp_clks[0], pl->gpu_freq);
-		if (ret)
-			dev_err(device->dev, "GPU clk freq set failure: %d\n", ret);
-	}
+	if (ops->gpu_clock_set)
+		return ops->gpu_clock_set(adreno_dev, pwrlevel);
 
+	ret = clk_set_rate(pwr->grp_clks[0], pl->gpu_freq);
 	if (ret)
-		return ret;
+		dev_err(device->dev, "GPU clk freq set failure: %d\n", ret);
 
-	trace_kgsl_pwrlevel(device, pwrlevel, pl->gpu_freq,
-		prev_pwrlevel, pwr->pwrlevels[prev_pwrlevel].gpu_freq);
-
-	KGSL_TRACE_GPU_FREQ(pl->gpu_freq/1000, 0);
-	return 0;
+	return ret;
 }
 
 static int adreno_interconnect_bus_set(struct adreno_device *adreno_dev,
@@ -3802,7 +3792,7 @@ static int adreno_secure_pt_hibernate(struct adreno_device *adreno_dev)
 			memdesc = &entry->memdesc;
 			if (!kgsl_memdesc_is_secured(memdesc) ||
 				(memdesc->flags & KGSL_MEMFLAGS_USERMEM_ION) ||
-				(TEST_FLAG(KGSL_MEMDESC_HYPASSIGNED_HLOS, &memdesc->priv)))
+				(memdesc->priv & KGSL_MEMDESC_HYPASSIGNED_HLOS))
 				continue;
 
 			read_unlock(&kgsl_driver.proclist_lock);
@@ -3810,7 +3800,7 @@ static int adreno_secure_pt_hibernate(struct adreno_device *adreno_dev)
 			if (kgsl_unlock_sgt(memdesc->sgt))
 				dev_err(device->dev, "kgsl_unlock_sgt failed\n");
 
-			SET_FLAG(KGSL_MEMDESC_HYPASSIGNED_HLOS, &memdesc->priv);
+			memdesc->priv |= KGSL_MEMDESC_HYPASSIGNED_HLOS;
 
 			read_lock(&kgsl_driver.proclist_lock);
 		}
@@ -3820,13 +3810,13 @@ static int adreno_secure_pt_hibernate(struct adreno_device *adreno_dev)
 	list_for_each_entry(md, &device->globals, node) {
 		memdesc = &md->memdesc;
 		if (kgsl_memdesc_is_secured(memdesc) &&
-			!(TEST_FLAG(KGSL_MEMDESC_HYPASSIGNED_HLOS, &memdesc->priv))) {
+			!(memdesc->priv & KGSL_MEMDESC_HYPASSIGNED_HLOS)) {
 			ret = kgsl_unlock_sgt(memdesc->sgt);
 			if (ret) {
 				dev_err(device->dev, "kgsl_unlock_sgt failed ret %d\n", ret);
 				goto fail;
 			}
-			SET_FLAG(KGSL_MEMDESC_HYPASSIGNED_HLOS, &memdesc->priv);
+			memdesc->priv |= KGSL_MEMDESC_HYPASSIGNED_HLOS;
 		}
 	}
 
@@ -3836,9 +3826,9 @@ fail:
 	list_for_each_entry(md, &device->globals, node) {
 		memdesc = &md->memdesc;
 		if (kgsl_memdesc_is_secured(memdesc) &&
-			(TEST_FLAG(KGSL_MEMDESC_HYPASSIGNED_HLOS, &memdesc->priv))) {
+			(memdesc->priv & KGSL_MEMDESC_HYPASSIGNED_HLOS)) {
 			kgsl_lock_sgt(memdesc->sgt, memdesc->size);
-			CLEAR_FLAG(KGSL_MEMDESC_HYPASSIGNED_HLOS, &memdesc->priv);
+			memdesc->priv &= ~KGSL_MEMDESC_HYPASSIGNED_HLOS;
 		}
 	}
 
@@ -3857,13 +3847,13 @@ static int adreno_secure_pt_restore(struct adreno_device *adreno_dev)
 	list_for_each_entry(md, &device->globals, node) {
 		memdesc = &md->memdesc;
 		if (kgsl_memdesc_is_secured(memdesc) &&
-			(TEST_FLAG(KGSL_MEMDESC_HYPASSIGNED_HLOS, &memdesc->priv))) {
+			(memdesc->priv & KGSL_MEMDESC_HYPASSIGNED_HLOS)) {
 			ret = kgsl_lock_sgt(memdesc->sgt, memdesc->size);
 			if (ret) {
 				dev_err(device->dev, "kgsl_lock_sgt failed ret %d\n", ret);
 				return ret;
 			}
-			CLEAR_FLAG(KGSL_MEMDESC_HYPASSIGNED_HLOS, &memdesc->priv);
+			memdesc->priv &= ~KGSL_MEMDESC_HYPASSIGNED_HLOS;
 		}
 	}
 
@@ -3873,7 +3863,7 @@ static int adreno_secure_pt_restore(struct adreno_device *adreno_dev)
 			memdesc = &entry->memdesc;
 			if (!kgsl_memdesc_is_secured(memdesc) ||
 				(memdesc->flags & KGSL_MEMFLAGS_USERMEM_ION) ||
-				!(TEST_FLAG(KGSL_MEMDESC_HYPASSIGNED_HLOS, &memdesc->priv)))
+				!(memdesc->priv & KGSL_MEMDESC_HYPASSIGNED_HLOS))
 				continue;
 
 			read_unlock(&kgsl_driver.proclist_lock);
@@ -3883,7 +3873,7 @@ static int adreno_secure_pt_restore(struct adreno_device *adreno_dev)
 				dev_err(device->dev, "kgsl_lock_sgt failed ret %d\n", ret);
 				return ret;
 			}
-			CLEAR_FLAG(KGSL_MEMDESC_HYPASSIGNED_HLOS, &memdesc->priv);
+			memdesc->priv &= ~KGSL_MEMDESC_HYPASSIGNED_HLOS;
 
 			read_lock(&kgsl_driver.proclist_lock);
 		}

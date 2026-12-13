@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2008-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 #ifndef __ADRENO_H
 #define __ADRENO_H
@@ -177,8 +177,6 @@
 #define ADRENO_CLX BIT(20)
 /* Enable GMU support for GMU based thermal mitigation */
 #define ADRENO_GMU_THERMAL_MITIGATION BIT(21)
-/* Enable GMU Based AB voting */
-#define ADRENO_GMU_AB BIT(22)
 
 /*
  * Adreno GPU quirks - control bits for various workarounds
@@ -288,7 +286,6 @@ enum adreno_gpurev {
 	ADRENO_REV_GEN7_9_1 = ADRENO_GPUREV_VALUE(7, 9, 1),
 	ADRENO_REV_GEN7_14_0 = ADRENO_GPUREV_VALUE(7, 14, 0),
 	ADRENO_REV_GEN7_11_0 = ADRENO_GPUREV_VALUE(7, 11, 0),
-	ADRENO_REV_GEN7_17_0 = ADRENO_GPUREV_VALUE(7, 17, 0),
 	ADRENO_REV_GEN8_0_0 = ADRENO_GPUREV_VALUE(8, 0, 0),
 	ADRENO_REV_GEN8_0_1 = ADRENO_GPUREV_VALUE(8, 0, 1),
 	ADRENO_REV_GEN8_3_0 = ADRENO_GPUREV_VALUE(8, 3, 0),
@@ -674,6 +671,8 @@ struct adreno_device {
 	bool bcl_enabled;
 	/** @clx_enabled: True if CLX is enabled */
 	bool clx_enabled;
+	/** @isense_reg_mapped: True if isense registers are mapped to regmap */
+	bool isense_reg_mapped;
 	/** @lpac_enabled: True if LPAC is enabled */
 	bool lpac_enabled;
 	/** @dms_enabled: True if DMS is enabled */
@@ -804,14 +803,6 @@ struct adreno_device {
 	struct kthread_work scheduler_work;
 	/** @scheduler_fault: Atomic to trigger scheduler based fault recovery */
 	atomic_t scheduler_fault;
-	/** @dcvs_tuning_mutex: Mutex taken during dcvs tuning */
-	struct mutex dcvs_tuning_mutex;
-	/** @dcvs_tuning_mingap_lvl: Current DCVS tuning level for mingap */
-	u32 dcvs_tuning_mingap_lvl;
-	/** @dcvs_tuning_penalty_lvl: Current DCVS tuning level for penalty */
-	u32 dcvs_tuning_penalty_lvl;
-	/** @dcvs_tuning_numbusy_lvl: Current DCVS tuning level for numbusy */
-	u32 dcvs_tuning_numbusy_lvl;
 };
 
 /* Time to wait for suspend recovery gate to complete */
@@ -1335,7 +1326,6 @@ ADRENO_TARGET(gen7_9_0, ADRENO_REV_GEN7_9_0)
 ADRENO_TARGET(gen7_9_1, ADRENO_REV_GEN7_9_1)
 ADRENO_TARGET(gen7_14_0, ADRENO_REV_GEN7_14_0)
 ADRENO_TARGET(gen7_11_0, ADRENO_REV_GEN7_11_0)
-ADRENO_TARGET(gen7_17_0, ADRENO_REV_GEN7_17_0)
 ADRENO_TARGET(gen8_0_0, ADRENO_REV_GEN8_0_0)
 ADRENO_TARGET(gen8_0_1, ADRENO_REV_GEN8_0_1)
 ADRENO_TARGET(gen8_3_0, ADRENO_REV_GEN8_3_0)
@@ -1353,16 +1343,11 @@ static inline int adreno_is_gen7_0_x_family(struct adreno_device *adreno_dev)
 		adreno_is_gen7_4_0(adreno_dev) || adreno_is_gen7_3_0(adreno_dev);
 }
 
-static inline int adreno_is_gen7_14_0_family(struct adreno_device *adreno_dev)
-{
-	return adreno_is_gen7_14_0(adreno_dev) || adreno_is_gen7_17_0(adreno_dev);
-}
-
 static inline int adreno_is_gen7_2_x_family(struct adreno_device *adreno_dev)
 {
 	return adreno_is_gen7_2_0(adreno_dev) || adreno_is_gen7_2_1(adreno_dev) ||
 		adreno_is_gen7_6_0(adreno_dev) || adreno_is_gen7_9_x(adreno_dev) ||
-		adreno_is_gen7_14_0_family(adreno_dev) || adreno_is_gen7_11_0(adreno_dev);
+		adreno_is_gen7_14_0(adreno_dev) || adreno_is_gen7_11_0(adreno_dev);
 }
 
 static inline int adreno_is_gen8_0_x_family(struct adreno_device *adreno_dev)
@@ -1374,7 +1359,7 @@ static inline int adreno_is_gen8_0_x_family(struct adreno_device *adreno_dev)
 /* Gen7 targets which does not support concurrent binning */
 static inline int adreno_is_gen7_no_cb_family(struct adreno_device *adreno_dev)
 {
-	return adreno_is_gen7_14_0_family(adreno_dev) || adreno_is_gen7_3_0(adreno_dev);
+	return adreno_is_gen7_14_0(adreno_dev) || adreno_is_gen7_3_0(adreno_dev);
 }
 
 /*
@@ -1804,7 +1789,7 @@ static inline void adreno_perfcntr_active_oob_put(
 static inline int adreno_wait_for_halt_ack(struct kgsl_device *device,
 	int ack_reg, unsigned int mask)
 {
-	u32 val = 0;
+	u32 val;
 	int ret = kgsl_regmap_read_poll_timeout(&device->regmap, ack_reg,
 		val, (val & mask) == mask, 100, 100 * 1000);
 

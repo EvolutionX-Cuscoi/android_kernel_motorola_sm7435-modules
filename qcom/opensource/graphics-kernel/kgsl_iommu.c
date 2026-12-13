@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2011-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/bitfield.h>
@@ -111,13 +111,13 @@ static int _iommu_get_protection_flags(struct kgsl_mmu *mmu,
 	if (memdesc->flags & KGSL_MEMFLAGS_GPUREADONLY)
 		flags &= ~IOMMU_WRITE;
 
-	if (TEST_FLAG(KGSL_MEMDESC_PRIVILEGED, &memdesc->priv))
+	if (memdesc->priv & KGSL_MEMDESC_PRIVILEGED)
 		flags |= IOMMU_PRIV;
 
 	if (memdesc->flags & KGSL_MEMFLAGS_IOCOHERENT)
 		flags |= IOMMU_CACHE;
 
-	if (TEST_FLAG(KGSL_MEMDESC_UCODE, &memdesc->priv))
+	if (memdesc->priv & KGSL_MEMDESC_UCODE)
 		flags &= ~IOMMU_NOEXEC;
 
 	return flags;
@@ -810,7 +810,7 @@ static void kgsl_iommu_map_secure_global(struct kgsl_mmu *mmu,
 #define KGSL_GLOBAL_MEM_PAGES (KGSL_IOMMU_GLOBAL_MEM_SIZE >> PAGE_SHIFT)
 
 static u64 global_get_offset(struct kgsl_device *device, u64 size,
-		atomic_t *priv)
+		unsigned long priv)
 {
 	int start = 0, bit;
 
@@ -822,7 +822,7 @@ static u64 global_get_offset(struct kgsl_device *device, u64 size,
 			return (unsigned long) -ENOMEM;
 	}
 
-	if (TEST_FLAG(KGSL_MEMDESC_RANDOM, priv)) {
+	if (priv & KGSL_MEMDESC_RANDOM) {
 		u32 offset = KGSL_GLOBAL_MEM_PAGES - (size >> PAGE_SHIFT);
 
 		start = get_random_u32() % offset;
@@ -864,13 +864,12 @@ static void kgsl_iommu_map_global(struct kgsl_mmu *mmu,
 		u64 offset;
 
 		offset = global_get_offset(device, memdesc->size + padding,
-			&memdesc->priv);
+			memdesc->priv);
 
 		if (IS_ERR_VALUE(offset))
 			return;
 
 		memdesc->gpuaddr = mmu->defaultpagetable->global_base + offset;
-
 	}
 
 	kgsl_iommu_default_map(mmu->defaultpagetable, memdesc);
@@ -892,7 +891,7 @@ static void print_entry(struct device *dev, struct kgsl_mem_entry *entry,
 	dev_err(dev, "[%016llX - %016llX] %s %s (pid = %d) (%s)\n",
 	      entry->memdesc.gpuaddr,
 	      entry->memdesc.gpuaddr + entry->memdesc.size - 1,
-	      TEST_FLAG(KGSL_MEMDESC_GUARD_PAGE, &entry->memdesc.priv) ? "(+guard)" : "",
+	      entry->memdesc.priv & KGSL_MEMDESC_GUARD_PAGE ? "(+guard)" : "",
 	      entry->pending_free ? "(pending free)" : "",
 	      pid, name);
 }
@@ -2107,9 +2106,17 @@ static int _remove_gpuaddr(struct kgsl_pagetable *pagetable,
 }
 
 static int _insert_gpuaddr(struct kgsl_pagetable *pagetable,
-		uint64_t gpuaddr, uint64_t size, struct kgsl_iommu_addr_entry *new)
+		uint64_t gpuaddr, uint64_t size)
 {
 	struct rb_node **node, *parent = NULL;
+	struct kgsl_iommu_addr_entry *new =
+		kmem_cache_alloc(addr_entry_cache, GFP_ATOMIC);
+
+	if (new == NULL)
+		return -ENOMEM;
+
+	new->base = gpuaddr;
+	new->size = size;
 
 	node = &pagetable->rbtree.rb_node;
 
@@ -2126,6 +2133,7 @@ static int _insert_gpuaddr(struct kgsl_pagetable *pagetable,
 		else {
 			/* Duplicate entry */
 			WARN_RATELIMIT(1, "duplicate gpuaddr: 0x%llx\n", gpuaddr);
+			kmem_cache_free(addr_entry_cache, new);
 			return -EEXIST;
 		}
 	}
@@ -2335,33 +2343,15 @@ static bool iommu_addr_in_svm_ranges(struct kgsl_pagetable *pagetable,
 }
 
 static int kgsl_iommu_set_svm_region(struct kgsl_pagetable *pagetable,
-		struct kgsl_memdesc *memdesc, uint64_t gpuaddr, uint64_t size)
+		uint64_t gpuaddr, uint64_t size)
 {
 	int ret = -ENOMEM;
 	struct rb_node *node;
-	struct kgsl_iommu_addr_entry *new;
 
 	/* Make sure the requested address doesn't fall out of SVM range */
 	if (!iommu_addr_in_svm_ranges(pagetable, gpuaddr, size))
 		return -ENOMEM;
 
-	new = kmem_cache_alloc(addr_entry_cache, GFP_KERNEL);
-	if (!new)
-		return -ENOMEM;
-
-	new->base = gpuaddr;
-	new->size = size;
-
-	/*
-	 * Protect access to the gpuaddr here to prevent multiple vmas from
-	 * trying to map a SVM region at the same time
-	 */
-	mutex_lock(&memdesc->lock);
-	if (memdesc->gpuaddr) {
-		mutex_unlock(&memdesc->lock);
-		kmem_cache_free(addr_entry_cache, new);
-		return -EBUSY;
-	}
 	spin_lock(&pagetable->lock);
 	node = pagetable->rbtree.rb_node;
 
@@ -2381,21 +2371,9 @@ static int kgsl_iommu_set_svm_region(struct kgsl_pagetable *pagetable,
 			goto out;
 	}
 
-	ret = _insert_gpuaddr(pagetable, gpuaddr, size, new);
-
+	ret = _insert_gpuaddr(pagetable, gpuaddr, size);
 out:
 	spin_unlock(&pagetable->lock);
-
-	if (ret) {
-		mutex_unlock(&memdesc->lock);
-		kmem_cache_free(addr_entry_cache, new);
-		return ret;
-	}
-
-	memdesc->gpuaddr = gpuaddr;
-	memdesc->pagetable = pagetable;
-	mutex_unlock(&memdesc->lock);
-
 	return ret;
 }
 
@@ -2405,29 +2383,20 @@ static int get_gpuaddr(struct kgsl_pagetable *pagetable,
 {
 	u64 addr;
 	int ret;
-	struct kgsl_iommu_addr_entry *new = kmem_cache_alloc(addr_entry_cache, GFP_KERNEL);
-
-	if (!new)
-		return -ENOMEM;
 
 	spin_lock(&pagetable->lock);
 	addr = _get_unmapped_area(pagetable, start, end, size, align);
 	if (addr == (u64) -ENOMEM) {
 		spin_unlock(&pagetable->lock);
-		kmem_cache_free(addr_entry_cache, new);
 		return -ENOMEM;
 	}
 
-	new->base = addr;
-	new->size = size;
-	ret = _insert_gpuaddr(pagetable, addr, size, new);
+	ret = _insert_gpuaddr(pagetable, addr, size);
 	spin_unlock(&pagetable->lock);
 
 	if (ret == 0) {
 		memdesc->gpuaddr = addr;
 		memdesc->pagetable = pagetable;
-	} else {
-		kmem_cache_free(addr_entry_cache, new);
 	}
 
 	return ret;
@@ -2748,7 +2717,6 @@ static const char * const kgsl_iommu_clocks[] = {
 	"gcc_gpu_axi_clk",
 	"gcc_smmu_cfg_clk",
 	"gcc_gfx_tcu_clk",
-	"gpu_cc_memnoc_gfx_clk",
 };
 
 static const struct kgsl_mmu_ops kgsl_iommu_ops;
