@@ -10,9 +10,6 @@
 #include <linux/err.h>
 #include <linux/version.h>
 #include <linux/ktime.h>
-#include <linux/kernfs.h>
-#include <linux/uidgid.h>
-#include <linux/kprobes.h>
 
 #include "msm_drv.h"
 #include "sde_connector.h"
@@ -286,16 +283,10 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 		(panel->bl_config.bl_level && !bl_lvl) ||
 		(nowtimejiffies - lasttimejiffies) > 500 ||
 		lastTrend != curTrend) {
-		if (bl_lvl > 0) {
-			panel->bl_config.aod_bl_level = panel->bl_config.bl_level;
-		}
 		pr_info("set_backlight from %u to %u, Trend[cur:last=%d:%d], max[bl:brightness:thermal=%d:%d:%lu], for %s\n",
 		        (u32)(panel->bl_config.bl_level), (u32)bl_lvl, curTrend, lastTrend, panel->bl_config.bl_max_level,
 		        panel->bl_config.brightness_max_level, c_conn->thermal_max_brightness, panel->name);
 		lasttimejiffies = nowtimejiffies;
-	}
-	if (panel->bl_config.bl_level == 0 && bl_lvl > 0) {
-		panel->bl_config.aod_bl_level = bl_lvl;
 	}
 	lastTrend = curTrend;
 
@@ -829,10 +820,6 @@ void dsi_display_set_cmd_tx_ctrl_flags(struct dsi_display *display,
 				flags |= DSI_CTRL_CMD_ASYNC_WAIT;
 		if (msg->flags & MIPI_DSI_MSG_ASYNC_OVERRIDE)
 				flags |= DSI_CTRL_CMD_ASYNC_WAIT;
-
-		if (display->panel->panel_mode == DSI_OP_VIDEO_MODE && !display->enabled &&
-			(flags & DSI_CTRL_CMD_ASYNC_WAIT))
-			flags &= ~DSI_CTRL_CMD_CUSTOM_DMA_SCHED;
 	}
 
 	cmd->ctrl_flags |= flags;
@@ -1082,11 +1069,6 @@ int dsi_display_check_status(struct drm_connector *connector, void *display,
 	if(dsi_display->display_idx == 1 && !panel->esd_first_check){
 		DSI_INFO("cli panel ignore esd check\n");
 		panel->esd_first_check = true;
-		return true;
-	}
-
-       if (panel->panel_trueaod_state) {
-		DSI_INFO("panel AOD LP1 ignore esd check\n");
 		return true;
 	}
 
@@ -1856,12 +1838,6 @@ int dsi_display_set_power(struct drm_connector *connector,
 	if (!display || !display->panel) {
 		DSI_ERR("invalid display/panel\n");
 		return -EINVAL;
-	}
-
-	if (display->panel->pcd_config.pcd_reg_enabled
-			&& (SDE_MODE_DPMS_ON == power_mode)) {
-		display->panel->pcd_config.check_seq_count++;
-		dsi_panel_check_pcd_read_flag(display->panel);
 	}
 
 	switch (power_mode) {
@@ -6828,7 +6804,7 @@ static ssize_t panelPcdCheck_store(struct device *device,
 	if (res < 0)
 		return res;
 	if(dsi_display->panel->bl_config.bl_level > 0 && dsi_display->panel->check_pcd)
-		set_panelpcdcheck_enable(dsi_display->panel, dsi_display->panel->panelPcdCheck_enable);
+		set_panelpcdcheck_enable(dsi_display->panel);
 
 	printk("%d dsi_display->panel->check_pcd = %d\n", dsi_display->panel->panelPcdCheck_enable,dsi_display->panel->check_pcd);
 	return count;
@@ -6856,67 +6832,6 @@ static ssize_t panelPcdCheck_show(struct device *device,
 	    return scnprintf(buf, PAGE_SIZE, "%d\n", dsi_display->panel->panelPcdCheck_enable);
 	else
 	    return scnprintf(buf, PAGE_SIZE, "%s\n", "Not a DSI panel");
-}
-
-static ssize_t panelPcdValue_show(struct device *device,
-	struct device_attribute *attr, char *buf)
-{
-	struct drm_connector *conn;
-	struct sde_connector *sde_conn;
-	struct dsi_display *dsi_display;
-	struct dsi_panel *panel;
-
-	int rc;
-	ssize_t len=0;
-
-	if (!device || !buf) {
-		SDE_ERROR("invalid input param(s)\n");
-		return -EAGAIN;
-	}
-
-	pr_info("%s: ++", __func__);
-	conn = dev_get_drvdata(device);
-	sde_conn = to_sde_connector(conn);
-	dsi_display = sde_conn->display;
-
-	if (!dsi_display || !dsi_display->panel) {
-		pr_info("%s: display panel NULL, return\n", __func__);
-		return -EINVAL;
-	}
-
-	panel = dsi_display->panel;
-	rc = dsi_panel_read_pcd_reg(panel, true);
-	if (!rc)
-		len += snprintf(buf + len, PAGE_SIZE - len, "%02x", panel->pcd_config.pcd_reg_val);
-
-	return len;
-}
-
-static ssize_t panelHwStatus_show(struct device *device,
-	struct device_attribute *attr, char *buf)
-{
-	struct drm_connector *conn;
-	struct sde_connector *sde_conn;
-	struct dsi_display *dsi_display;
-
-	ssize_t len = 0;
-
-	if (!device || !buf) {
-		SDE_ERROR("invalid input param(s)\n");
-		return -EAGAIN;
-	}
-
-	pr_debug("%s: +", __func__);
-	conn = dev_get_drvdata(device);	sde_conn = to_sde_connector(conn);
-	dsi_display = sde_conn->display;
-
-	if (!dsi_display || !dsi_display->panel) {
-		pr_info("%s: display panel NULL, return\n", __func__);
-		return -EINVAL;
-	}
-
-	len += snprintf(buf, PAGE_SIZE, "%d\n", dsi_display->panel->pcd_config.pcd_reg_status);
-	return len;
 }
 
 static ssize_t panelDeclare_show(struct device *device,
@@ -6950,42 +6865,7 @@ static DEVICE_ATTR_RO(panelBLExponent);
 static DEVICE_ATTR_RO(panelCellId);
 static DEVICE_ATTR_RO(panelDC);
 static DEVICE_ATTR_RW(panelPcdCheck);
-static DEVICE_ATTR_RO(panelPcdValue);
-static DEVICE_ATTR_RO(panelHwStatus);
 static DEVICE_ATTR_RO(panelDeclare);
-
-static ssize_t local_hbm_show(struct device *device,
-        struct device_attribute *attr, char *buf)
-{
-        struct drm_connector *conn = dev_get_drvdata(device);
-        int val = (int)sde_connector_get_property(conn->state, CONNECTOR_PROP_HBM);
-        return scnprintf(buf, PAGE_SIZE, "%d\n", val == HBM_FOD_ON_STATE ? 1 : 0);
-}
-
-static ssize_t local_hbm_store(struct device *device,
-        struct device_attribute *attr, const char *buf, size_t count)
-{
-        struct drm_connector *conn = dev_get_drvdata(device);
-        struct sde_connector *sde_conn = to_sde_connector(conn);
-        struct msm_param_info param_info;
-        int val;
-
-        if (kstrtoint(buf, 0, &val))
-                return -EINVAL;
-
-        param_info.param_idx = PARAM_HBM_ID;
-        param_info.param_conn_idx = CONNECTOR_PROP_HBM;
-        param_info.value = val ? HBM_FOD_ON_STATE : HBM_OFF_STATE;
-
-        dsi_display_set_param(sde_conn->display, &param_info);
-        return count;
-}
-// Workaround VERIFY_OCTAL_PERMISSIONS
-static struct device_attribute dev_attr_local_hbm = {
-        .attr = { .name = "local_hbm", .mode = 0660 },
-        .show = local_hbm_show,
-        .store = local_hbm_store,
-};
 
 static const struct attribute *sde_conn_panel_attrs[] = {
 	&dev_attr_panelId.attr,
@@ -6997,29 +6877,9 @@ static const struct attribute *sde_conn_panel_attrs[] = {
 	&dev_attr_panelCellId.attr,
 	&dev_attr_panelDC.attr,
 	&dev_attr_panelPcdCheck.attr,
-	&dev_attr_panelPcdValue.attr,
-	&dev_attr_panelHwStatus.attr,
 	&dev_attr_panelDeclare.attr,
-	&dev_attr_local_hbm.attr,
 	NULL
 };
-
-typedef int (*kernfs_setattr_t)(struct kernfs_node *kn, const struct iattr *iattr);
-static kernfs_setattr_t p_kernfs_setattr = NULL;
-
-static void init_kernfs_setattr(void)
-{
-        struct kprobe kp = {
-                .symbol_name = "kernfs_setattr",
-        };
-
-        if (register_kprobe(&kp) == 0) {
-                p_kernfs_setattr = (kernfs_setattr_t)kp.addr;
-                unregister_kprobe(&kp);
-        } else {
-                pr_err("Failed to register kprobe for kernfs_setattr\n");
-        }
-}
 
 int moto_panel_sysfs_add(struct dsi_display *display)
 {
@@ -7030,38 +6890,6 @@ int moto_panel_sysfs_add(struct dsi_display *display)
 	}
 
 	ret = sysfs_create_files(&display->drm_conn->kdev->kobj, sde_conn_panel_attrs);
-
-        if (!p_kernfs_setattr)
-                init_kernfs_setattr();
-
-        if (p_kernfs_setattr) {
-                struct kernfs_node *kn;
-                struct iattr attrs;
-                int i;
-                const char *nodes[] = {"hbm", "acl", "cabc", "dc"};
-
-                attrs.ia_uid = make_kuid(&init_user_ns, 1000);
-                attrs.ia_gid = make_kgid(&init_user_ns, 1000);
-                attrs.ia_valid = ATTR_UID | ATTR_GID;
-
-                if (display->drm_conn->kdev->kobj.sd) {
-                        kn = sysfs_get_dirent(display->drm_conn->kdev->kobj.sd, "local_hbm");
-                        if (kn) {
-                                p_kernfs_setattr(kn, &attrs);
-                                sysfs_put(kn);
-                        }
-                }
-
-                if (display->pdev && display->pdev->dev.kobj.sd) {
-                        for (i = 0; i < ARRAY_SIZE(nodes); i++) {
-                                kn = sysfs_get_dirent(display->pdev->dev.kobj.sd, nodes[i]);
-                                if (kn) {
-                                        p_kernfs_setattr(kn, &attrs);
-                                        sysfs_put(kn);
-                                }
-                        }
-                }
-        }
 	dsi_display_ext_init(display);
 
 	DSI_INFO(" sysfs add done, ret = %d\n", ret);
@@ -7181,10 +7009,6 @@ int dsi_display_dev_probe(struct platform_device *pdev)
 			goto end;
 	}
 
-	if (index == DSI_PRIMARY) {
-		sde_sysfs_mot_kms_prop_util_init(display);
-	}
-
 	return 0;
 end:
 	if (display)
@@ -7207,7 +7031,7 @@ int dsi_display_dev_remove(struct platform_device *pdev)
 	display = platform_get_drvdata(pdev);
 	if (!display || !display->panel_node) {
 		DSI_ERR("invalid param, display %pK, display panel node %pK\n",
-				display, (display) ? display->panel_node : 0);
+				display, display->panel_node);
 		return -EINVAL;
 	}
 
@@ -7224,10 +7048,6 @@ int dsi_display_dev_remove(struct platform_device *pdev)
 				continue;
 			ctrl->ctrl->post_cmd_tx_workq = NULL;
 		}
-	}
-
-	if (!strcmp(display->display_type, "primary")) {
-		sde_sysfs_mot_kms_prop_util_deinit(display);
 	}
 
 	(void)_dsi_display_dev_deinit(display);
@@ -8381,9 +8201,7 @@ int dsi_display_get_modes_helper(struct dsi_display *display,
 
 			dsi_display_get_dfps_timing(display, sub_mode,
 					curr_refresh_rate);
-			/* Avoid override for first sub mode in POMS enabled video mode usecase */
-			if ((i != start) && support_cmd_mode && support_video_mode)
-				sub_mode->panel_mode_caps = DSI_OP_VIDEO_MODE;
+			sub_mode->panel_mode_caps = DSI_OP_VIDEO_MODE;
 		}
 		end = array_idx;
 
@@ -9993,7 +9811,7 @@ int dsi_display_enable(struct dsi_display *display)
 	mode = display->panel->cur_mode;
 
 	if (mode->dsi_mode_flags & DSI_MODE_FLAG_DMS) {
-		rc = dsi_panel_switch(display->panel);
+		rc = dsi_panel_post_switch(display->panel);
 		if (rc) {
 			DSI_ERR("[%s] failed to switch DSI panel mode, rc=%d\n",
 				   display->name, rc);
@@ -10029,10 +9847,11 @@ int dsi_display_enable(struct dsi_display *display)
 				display->name, rc);
 			goto error;
 		}
+		dsi_panel_reset_param(display->panel);
 	}
 
 	if (mode->dsi_mode_flags & DSI_MODE_FLAG_DMS) {
-		rc = dsi_panel_post_switch(display->panel);
+		rc = dsi_panel_switch(display->panel);
 		if (rc)
 			DSI_ERR("[%s] failed to switch DSI panel mode, rc=%d\n",
 				   display->name, rc);
